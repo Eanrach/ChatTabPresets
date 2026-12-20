@@ -1,0 +1,74 @@
+﻿ChatTabPresets test run | Lua Lua 5.1 | Python 3.14.8 | lupa 2.9
+Project root: D:/DSH_workspace/ChatTabPresets
+
+[Environment: Lua 5.1 runtime + generated live 12.1.7 chat types] 5 passed, 0 failed
+[Mock: default world shape (ChatFrame1..10 + tabs + dock)] 7 passed, 0 failed
+[Mock: joined channels model] 4 passed, 0 failed
+[Mock: message groups (ChatFrameMixin + GetChatWindowMessages)] 8 passed, 0 failed
+[Mock: channels (frame AddChannel/RemoveChannel + window channel config)] 10 passed, 0 failed
+[Mock: window info, rename and font size] 5 passed, 0 failed
+[Mock: FCF_OpenNewWindow (live allocation + defaults)] 7 passed, 0 failed
+[Mock: FCF_Close (hide + clear, never merge into General)] 5 passed, 0 failed
+[Mock: FCF_PopInWindow (merge into General, then close)] 2 passed, 0 failed
+[Mock: docking (FCF_DockFrame / FCF_UnDockFrame / FCF_SelectDockFrame)] 5 passed, 0 failed
+[Mock: event frames (RegisterEvent / SetScript / TriggerEvent)] 4 passed, 0 failed
+[Mock: EventRegistry] 2 passed, 0 failed
+[Mock: C_Timer and GetTime] 5 passed, 0 failed
+[Mock: combat state, StaticPopup and headless widgets] 8 passed, 0 failed
+[Addon: loading, TOC wiring and public API] 6 passed, 0 failed
+[Addon: validation and name rules (scenario H)] 12 passed, 0 failed
+[Addon: database, SaveConfig and character state] 8 passed, 0 failed
+[Addon: protected tab names and current user tabs] 4 passed, 0 failed
+[Addon: ExtractCurrentLayout and CreateInitialDraft] 9 passed, 0 failed
+[Addon: GetApplyPlan preflight] 5 passed, 0 failed
+[Addon: real 12.1.7 cache layout (dock order != window id)] 5 passed, 0 failed
+[Addon: GetWindowChannels prefers the frame's base channel names] 3 passed, 0 failed
+[Addon: duplicate live tab names during extraction] 2 passed, 0 failed
+[Scenario A: first account load onboarding] 6 passed, 0 failed
+[Scenario A/readiness: startup retry and fallback timeouts] 5 passed, 0 failed
+[Scenario B: onboarding extract -> save -> ask -> apply (or Later)] 7 passed, 0 failed
+[Scenario F: login mismatch prompt (saved preset differs from live layout)] 7 passed, 0 failed
+[Scenario G: combat defers apply until PLAYER_REGEN_ENABLED] 5 passed, 0 failed
+[Scenario C: applying a preset to General + user tabs] 5 passed, 0 failed
+[Scenario D: channels that are not joined / disabled are skipped and reported] 3 passed, 0 failed
+[Scenario D2: SetFrameSpec channel guards (GetChannelName pre/post checks)] 3 passed, 0 failed
+[Scenario E: capacity preflight never mutates any tab] 3 passed, 0 failed
+[Addon: builtin Voice slot protection and capacity accounting] 5 passed, 0 failed
+[Addon: empty preset is invalid] 4 passed, 0 failed
+[Scenario I: failure during apply rolls back and is reported] 3 passed, 0 failed
+[Addon: CloseChatWindow and minimized (ghost) tabs] 4 passed, 0 failed
+[Real UI smoke: dialogs and the onboarding -> extract -> apply flow] 4 passed, 0 failed
+[Real UI smoke: config frame actions] 3 passed, 0 failed
+[Real UI smoke: pendingApply is cancelled when a new preset version is saved] 2 passed, 0 failed
+[Real UI v1.1: buttons, layout and selected-apply state] 3 passed, 0 failed
+[Real UI v1.1: read buttons merge into the draft (never auto-save)] 7 passed, 0 failed
+[Real UI v1.1: four apply-mode buttons -> confirm -> save-if-changed -> apply] 6 passed, 0 failed
+[Real UI v1.1: close confirmation (Close / X / Esc / programmatic hide)] 10 passed, 0 failed
+[Real UI v1.1: Save button, onboarding and cross-character prompt stay replace_all] 3 passed, 0 failed
+[Addon: slash commands and ConfirmApplySaved] 6 passed, 0 failed
+[Addon: reserved window fallback] 2 passed, 0 failed
+[v1.1 Core: GetSelectedChatFrame resolution] 6 passed, 0 failed
+[v1.1 Core: MergeAllCurrentTabs (read all -> merge into draft)] 7 passed, 0 failed
+[v1.1 Core: MergeSelectedCurrentTab (read the selected game tab only)] 11 passed, 0 failed
+[v1.1 Core: ConfigsHaveSameContent] 3 passed, 0 failed
+[v1.1 Core: SaveConfigIfChanged] 5 passed, 0 failed
+[v1.1 apply modes: GetApplyPlan shape and mode semantics] 8 passed, 0 failed
+[v1.1 apply modes: ApplyConfig add_all / add_selected] 6 passed, 0 failed
+[v1.1 apply modes: ApplyConfig replace_selected] 4 passed, 0 failed
+[v1.1 apply modes: default replace_all keeps old fields plus new mode fields] 2 passed, 0 failed
+[v1.1 apply modes: add-mode rollback only closes tabs created by this attempt] 4 passed, 0 failed
+[v1.1 ConfirmDraftApply: confirm saves-if-changed, cancel saves nothing, add-mode no-op message] 14 passed, 0 failed
+[v1.1.1 Core: read-all target metadata] 4 passed, 0 failed
+[v1.1.1 Core: hidden docked tabs reported by the live numeric FCF return value] 5 passed, 0 failed
+[v1.1.1 Real UI: live-shaped hidden docked tabs appear after Read all] 1 passed, 0 failed
+[v1.1.1 Real UI: read-all shows fresh data and names it] 4 passed, 0 failed
+[v1.1.1 Real UI: Escape closes /ctp (clean, dirty, dialogs, name box)] 7 passed, 0 failed
+[v1.1.1 Real UI: Escape in combat and after combat] 3 passed, 0 failed
+[v1.1.1 Real UI: Escape closes dialogs shown after the config itself hides] 2 passed, 0 failed
+[v1.2 login chat hint and version-free text] 4 passed, 0 failed
+[v1.2 Core: current layout vs saved preset comparison] 4 passed, 0 failed
+[v1.2 login mismatch flow: one-click apply] 4 passed, 0 failed
+[v1.2 login mismatch flow: don't apply is a sticky per-character choice] 6 passed, 0 failed
+[v1.2 login mismatch detection: matching, migration and invalid presets] 6 passed, 0 failed
+
+TOTAL 357 | PASSED 357 | FAILED 0 | SKIPPED 0

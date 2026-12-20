@@ -1,0 +1,13 @@
+# Local test runtime. Repack it from tools/vendor/*.whl as documented in tools/README.md.
+tools/pylibs/
+tools/_tmp/
+
+# Local publishing helpers / transient files
+.publish-cache/
+.publish-tools/
+tests/_last_run_output.txt
+
+# Python bytecode and logs
+__pycache__/
+*.py[cod]
+*.log

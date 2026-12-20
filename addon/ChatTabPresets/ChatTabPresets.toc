@@ -1,0 +1,15 @@
+## Interface: 120107
+## Title: ChatTabPresets
+## Title-zhCN: 聊天标签预设
+## Notes: Preset chat frame tabs, extract your current layout, and ask per character before applying.
+## Notes-zhCN: 预设聊天标签页；可提取当前布局；保存后询问是否应用，其他角色首次加载时也会询问。
+## Author: ChatTabPresets
+## Version: 1.2.0
+## SavedVariables: ChatTabPresetsDB
+## X-Category: Chat
+
+Locales.lua
+Core.lua
+Apply.lua
+UI.lua
+Main.lua

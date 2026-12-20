@@ -1,0 +1,225 @@
+# Changelog
+
+## 1.2.0 — 2026-12-20
+
+Login detection and version-free interface requested after v1.1.1.
+
+### Added
+
+- **Login chat usage hint**: on entering the world the addon prints once per
+  session: “ChatTabPresets 已加载。输入 /ctp 可打开聊天标签预设配置界面，
+  输入 /ctp help 查看命令。” (English equivalent on non-zhCN clients). Later
+  loading screens in the same session do not repeat it; a `/reload` or new
+  login does.
+- **Automatic login mismatch check**: after chat settings are ready, the
+  character's live layout is compared with the saved preset. The comparison
+  covers General and preset-eligible custom tabs (name, order, message groups,
+  channels) and ignores protected/built-in tabs. Channels the character has not
+  joined or that are disabled are ignored on both sides, because applying skips
+  them; otherwise a successful apply with “some channels unavailable” would
+  prompt again on every login.
+- **One-click login prompt**: when the layout differs, a dialog explains that
+  the current tabs differ from the saved preset and offers:
+  - **一键应用 / Apply now** — applies the saved preset with `replace_all`;
+  - **不应用 / Don't apply** — leaves every chat tab unchanged.
+  Closing the dialog (X / Esc) also counts as “不应用”.
+- **Persisted per-character choice**:
+  - `autoApplyChoice = "apply"` (with `autoApplyChoiceAt`) is recorded when the
+    prompt's Apply button succeeds or is queued in combat; applying is not a
+    permanent opt-out, so a later layout drift prompts again.
+  - `autoApplyChoice = "do_not_apply"` plus sticky `autoApplyDeclined = true`
+    (with `autoApplyChoiceAt`) is recorded when the player declines. This
+    character then never gets automatic popups again — even if the layout or
+    the preset changes later or a preset becomes invalid — while manual
+    `/ctp` editing, saving and applying remain available.
+  - Future logins for a declined character print the usage hint and, if the
+    layout still differs, a second chat reminder that they chose not to apply
+    and can use `/ctp`; the mismatch reminder is omitted when the layout
+    happens to match.
+- `/ctp status` now reports whether the current tab settings match the saved
+  preset, plus the recorded automatic-apply opt-out when present.
+- Core helpers: `IsChannelAvailableForPreset`,
+  `ProjectConfigToAvailableChannels`, `CurrentLayoutMatchesSaved`,
+  `RecordAutoApplyChoice`.
+
+### Changed
+
+- **Removed preset save-version/revision wording from every user-facing
+  surface**: save/ask-apply dialogs, onboarding extraction intro, login
+  mismatch prompt, chat notices, `/ctp status`, `/ctp apply` confirmation and
+  the configuration footer no longer show “第 N 版 / revision N”. Internal
+  `revision` fields remain only for change detection and legacy
+  `appliedRevision` bookkeeping; they are not displayed.
+- Login auto-prompting no longer depends on the old one-time `prompted` flag.
+  Characters that were already prompted by v1.0–v1.1 are checked again on
+  login and are prompted if their layout differs, unless they have the new
+  sticky `autoApplyDeclined` choice. `prompted` is still maintained for
+  compatibility.
+- Onboarding's “Later” and the save/apply-ask “Later” are not the sticky
+  “不应用” choice: they keep their existing meaning and a later login mismatch
+  can still prompt.
+- Save button / manual apply prompts are unchanged in purpose: they still ask
+  whether to apply when the user explicitly saves or applies. The opt-out only
+  stops automatic login popups.
+
+### Migration safety
+
+- Saved presets get an internal `lastSavedByVersion` marker on save. A saved
+  preset without that marker (from an older version) that has **zero custom
+  tabs while the character still has removable live tabs** is not offered for
+  one-click apply. This is the shape left by the v1.1.0 read-all bug and
+  applying it would delete those live tabs. Instead login prints a chat
+  warning asking the player to open `/ctp`, click “读取全部标签页”, and save
+  again. Once saved by v1.2+, normal detection resumes (including an
+  intentionally General-only preset).
+
+### Tests / docs
+
+- Added `tests/cases/99_addon_v12_login_flow_spec.lua` (24 tests) covering the
+  login hint, removal of revision text in zhCN/enUS and real UI/slash output,
+  layout comparison (name/order/payload/channels/protected/unavailable),
+  one-click apply, sticky per-character decline, legacy-state migration,
+  unavailable-channel no-loop, and the legacy empty-tabs safety guard.
+- Full headless suite: **357 passed / 0 failed / 0 skipped** (mock 77 + addon
+  280).
+- Live observation while preparing this build: the already-installed v1.1.1
+  had been exercised in a real session. `ChatTabPresets.lua` now contains a
+  saved revision 6 with three tabs (战利品 / 剧情 / 团队) and a character
+  `appliedRevision = 6`; the corresponding `chat-cache.txt` has the same three
+  tabs docked as non-selected pages. This confirms the numeric-isDocked read
+  fix worked on the real client (the v1.2 login prompt itself is still
+  awaiting real-session validation; existing non-empty saved configs will not
+  hit the empty-legacy guard).
+
+## 1.1.1 — 2026-12-20
+
+Follow-up fixes for the two v1.1.0 field reports. Root cause of the read bug
+was confirmed from the local 12.1.7 UI source plus the reporting character's
+`chat-cache.txt` (custom tabs docked but `SHOWN 0` because they are not the
+active page).
+
+### Fixed
+
+- **“读取全部标签页” only read the active tab on a real client.** `IsWindowActive`
+  required `FCF_IsChatWindowIndexActive(id) == true`. The live helper returns
+  boolean `true` only for a shown tab; for every other docked tab it returns
+  `chatFrame.isDocked` as-is, and `FCFDock_AddChatFrame` stores that field as
+  the **number `1`**. `1 == true` is false in Lua, so all non-selected docked
+  tabs were discarded and only the currently displayed tab was imported.
+  `IsWindowActive` now treats the return value with Lua truthiness, and its
+  fallback also checks the frame's `isDocked` before relying on the C `SHOWN`
+  flag. This fixes read-all, read-selected on a docked non-active tab, and the
+  onboarding extract path, which all use the same activity classification.
+- **Read-all gave the appearance that only one tab was read.** After a
+  successful merge the editor stayed on General (the default selection) or an
+  unrelated old preset. It now selects a preset that actually received live
+  data: the first same-name updated preset, otherwise the first newly appended
+  one, otherwise General. If the user already had a refreshed preset selected,
+  it stays selected. The status line also lists the updated/added preset names
+  (truncated safely for very long lists), not just counts.
+- **Escape support for `/ctp`.** The config and dialog frames now have an
+  explicit `OnKeyDown` route. Out of combat the topmost of the two frames owns
+  keyboard capture (`EnableKeyboard` / `SetPropagateKeyboardInput`), consumes
+  only Escape, and restores normal propagation afterwards. Clean Escape closes;
+  dirty Escape opens the in-place Save / Don't save and close / Cancel prompt
+  without hiding the editor first; Escape on that prompt is Cancel; Escape on a
+  read-error or apply prompt dismisses only that prompt; Escape in the focused
+  name field clears focus and takes the same route. Capture is released when
+  the UI closes (also after combat ends). Keyboard APIs are never called in
+  combat (they are protected there); in combat / if capture is unavailable the
+  existing `UISpecialFrames` hide path remains as fallback.
+
+### Tests / documentation
+
+- Corrected the mock `FCF_IsChatWindowIndexActive` to return the live numeric
+  `isDocked` value and added a live-shaped layout (`SHOWN 0`, docked custom
+  tabs). Added 26 regression tests for the numeric result, multi-tab merge,
+  onboarding extraction, visible target selection/named status, and Escape
+  routing (clean/dirty/name box/error dialog/apply result/combat).
+- Full headless suite: **333 passed / 0 failed** (mock 77 + addon 256).
+- Live re-validation after installing this build is still pending. The
+  existing saved preset on this machine (revision 4, empty `tabs`) was written
+  by the buggy build; re-read the live tabs after updating before saving or
+  applying again.
+
+## 1.1.0 — 2026-12-20
+
+Second iteration requested after reviewing the first build.
+
+### Added
+
+- **Two read buttons in the configuration window**:
+  - **Read all tabs** reads every preset-eligible tab of the current character and **merges by name** into the draft: same-name presets have their messages/channels updated in place (name and position preserved), new names are appended, unmatched presets are kept, and reserved/record tabs are skipped.
+  - **Read selected tab** reads the currently selected in-game chat tab with the same merge rules. Selecting the original General tab updates only the General preset; built-in, temporary and record-named tabs are rejected with a clear message.
+- **Four apply buttons in the configuration window**:
+  - Apply all (delete others) — v1.0 full apply: update General, replace removable user tabs, create all preset tabs.
+  - Apply all (add only) — add missing same-name-filtered preset tabs; never delete or modify existing tabs or General.
+  - Apply selected (delete others) — keep General and record tabs, delete all removable user tabs, create the selected preset tab.
+  - Apply selected (add only) — add only the selected preset tab when its name is not present; never delete or modify anything else.
+- Apply-button confirmation dialog that previews the exact mode effects, saves the draft on confirm only when content changed (no revision bump for unchanged content), applies in combat via the existing queue, and cancels without saving.
+- No-additions notice for add-only modes (message + no save/apply when every target name already exists).
+- Close confirmation when closing the configuration window with unsaved edits (X, footer close or Escape): **Save preset / Don't save and close / Cancel**.
+- Add-mode rollback: a failure only closes tabs created by that attempt; existing tabs and General are untouched. Replace modes keep the snapshot-based best-effort rollback.
+- Selection preservation for add-only modes (including a selected floating tab); replace modes still end on General.
+- `ns.GetSelectedChatFrame`, `ns.MergeAllCurrentTabs`, `ns.MergeSelectedCurrentTab`, `ns.ConfigsHaveSameContent`, `ns.SaveConfigIfChanged`, `ns.ConfirmDraftApply`, `ns.GetApplyPlan(config, {mode, selectedIndices})`.
+- New result fields: `mode`, `generalUpdated`, `skippedExisting`, `selected`; old `replace_all` fields remain compatible.
+- New localisation (zhCN/enUS) for buttons, tooltips, confirmations, close prompt, read status and mode-specific results.
+
+### Changed
+
+- Config window redesigned to 900×700 with a three-row footer: read/save/discard/close row, four apply buttons row, wide status line.
+- Onboarding primary button is now **Read all tabs** (same behaviour: read all, auto-save and ask to apply with `replace_all`).
+- Reader no longer replaces the whole draft; it merges by trimmed, case-insensitive tab name.
+- Capacity preflight is mode-aware (replace uses kept + targets; add-only uses existing user tabs + additions).
+- `UI:OnExtract` remains as a compatibility alias for the new merge-based read-all; `UI:HideConfig` is a programmatic force-close that bypasses the unsaved-changes prompt.
+- Esc-close on a dirty config is intercepted via the `OnHide` handler: the close confirmation is shown and the config window is re-shown behind it.
+
+### Known limitations
+
+- "Apply selected" in the UI acts on the single highlighted preset tab (the API accepts an array of selected indices for future multi-select UI). It does not apply the General tab; use "Apply all (delete others)" for General updates.
+- "Add only" modes skip same-name existing tabs rather than overwriting them, and never modify General.
+- Rollback remains best-effort for replace modes (dock order may change when kept tabs are present; inactive slots may retain old names). Appearance, position and in-window chat history are not restored.
+- Live in-game click-through validation is still pending; see `docs/IN_GAME_CHECKLIST.md`.
+
+## 1.0.0 — 2026-12-20
+
+First public release for World of Warcraft retail **12.1.7** (Interface **120107**, build 71586).
+
+### Added
+
+- First-account-load onboarding: extract current chat tabs, set up manually, or dismiss with “稍后再说”.
+- Standalone configuration window (`/ctp`) with:
+  - original General tab message/channel editor;
+  - preset tab list with add, delete, reorder and rename;
+  - message-type checkboxes driven by the live `ChatTypeGroup` (including `SYSTEM`, `PING`, `GUILD_ACHIEVEMENT`);
+  - channel checkboxes from `GetChannelList` (zone, custom and community channels), with unavailable/unjoined markers;
+  - extract-current-layout into the draft;
+  - validation, revisioning and save-then-ask-apply flow;
+  - status footer showing saved revision vs. applied revision.
+- Shared account-wide preset with per-character first-load prompt using `UnitGUID` keys.
+- Apply semantics:
+  - updates the original General tab’s message groups and channels;
+  - preserves reserved windows (General, Combat Log, Voice/TTS) and record-named user tabs;
+  - closes other user tabs with `FCF_Close` + `SetChatWindowShown(false)` (never `FCF_PopInWindow`);
+  - recreates preset tabs in order with `FCF_OpenNewWindow(name, true)`, resetting font to the client default;
+  - reselects General and restores legacy selection globals;
+  - reports deleted, kept, created and unavailable-channel details.
+- Safety:
+  - capacity preflight including protected tabs and extra built-in slots;
+  - in-memory snapshot and best-effort rollback on Lua errors;
+  - combat deferral to `PLAYER_REGEN_ENABLED`;
+  - readiness state machine using `SETTINGS_LOADED`, a following `UPDATE_CHAT_WINDOWS`, and bounded timeout fallback;
+  - explicit `SetChatWindowShown(false)` and maximize-before-close for minimized windows to prevent ghost tabs;
+  - rejection of empty presets, duplicate (case-insensitive) names, overlong names, reserved keywords and invalid characters.
+- `/ctp`, `/ctp status`, `/ctp apply`, `/ctp help`.
+- Simplified Chinese and English localisation.
+- Offline Lua 5.1 test harness, chat-window mock, scenario tests and static checks.
+- API research report with source-line references in `docs/api-research.md`.
+
+### Known limitations
+
+- Presets store name, order, message groups and channels only; appearance, positions, sizes and in-window chat history are not preserved.
+- Channels are not auto-joined; unavailable channels are skipped and reported.
+- No Blizzard Settings category; use `/ctp` or the onboarding prompt.
+- Chat-replacement addons that do not use Blizzard’s `ChatFrame1..10` may conflict.
+- Live in-game click-through validation was not performed in this environment; see `docs/IN_GAME_CHECKLIST.md`.
