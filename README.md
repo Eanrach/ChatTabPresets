@@ -7,7 +7,7 @@
 - **当前插件版本**：**1.2.0**
 - **支持语言**：简体中文（`zhCN`）、英文（其余客户端语言回退英文）
 - **不依赖任何第三方库**
-- **项目主页**：[GitHub](https://github.com/Eanrach/ChatTabPresets) · [CurseForge](https://www.curseforge.com/wow/addons/chattabpresets)（新项目审核中）· [GitHub Releases](https://github.com/Eanrach/ChatTabPresets/releases/latest)
+- **项目主页**：[GitHub](https://github.com/Eanrach/ChatTabPresets) · [NGA 发布帖](https://bbs.nga.cn/read.php?tid=48141171) · [CurseForge](https://www.curseforge.com/wow/addons/chattabpresets)（新项目审核中）· [GitHub Releases](https://github.com/Eanrach/ChatTabPresets/releases/latest)
 
 > 本插件按 12.1.7 的实际聊天框源码编写，并已通过无头模拟器自动测试。**v1.2.0** 改为登录时自动比对当前标签布局与已保存预设：不一致则弹“一键应用 / 不应用”，选择不应用后本角色永久不再自动弹窗，只在登录聊天框提示；同时**全部界面、聊天与状态文字不再显示预设第几版 / revision**，并在登录时输出 `/ctp` 使用提示。v1.1.1 已修复非当前停靠页漏读与 `/ctp` Esc 关闭。修复后的实际登录会话验收仍需人工完成，完整清单见 [docs/IN_GAME_CHECKLIST.md](docs/IN_GAME_CHECKLIST.md)。
 
