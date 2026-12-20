@@ -7,8 +7,27 @@
 - **当前插件版本**：**1.2.0**
 - **支持语言**：简体中文（`zhCN`）、英文（其余客户端语言回退英文）
 - **不依赖任何第三方库**
+- **项目主页**：[GitHub](https://github.com/Eanrach/ChatTabPresets) · [CurseForge](https://www.curseforge.com/wow/addons/chattabpresets)（新项目审核中）· [GitHub Releases](https://github.com/Eanrach/ChatTabPresets/releases/latest)
 
 > 本插件按 12.1.7 的实际聊天框源码编写，并已通过无头模拟器自动测试。**v1.2.0** 改为登录时自动比对当前标签布局与已保存预设：不一致则弹“一键应用 / 不应用”，选择不应用后本角色永久不再自动弹窗，只在登录聊天框提示；同时**全部界面、聊天与状态文字不再显示预设第几版 / revision**，并在登录时输出 `/ctp` 使用提示。v1.1.1 已修复非当前停靠页漏读与 `/ctp` Esc 关闭。修复后的实际登录会话验收仍需人工完成，完整清单见 [docs/IN_GAME_CHECKLIST.md](docs/IN_GAME_CHECKLIST.md)。
+
+## 界面演示（GIF）
+
+> 以下动图是依据 v1.2.0 **实际界面布局、配色与中文/英文文案离线渲染的演示预览**（不是游戏客户端录屏；不含游戏美术素材）。静态首帧与英文版位于 [`assets/screenshots/`](assets/screenshots/)。
+
+### 配置界面：一键读取全部停靠标签页
+
+点击“读取全部标签页”后，不再只更新当前显示页；左侧列出全部可预设自建页，自动选中首个更新的预设并在右侧显示新读取的消息/频道，状态栏列出更新的名称。
+
+![配置界面：读取全部标签页（中文 GIF 演示）](assets/screenshots/demo-config-readall.zh.gif)
+
+### 登录自动检测：选“不应用”后仅保留聊天提示
+
+登录时自动比较当前标签布局与已保存预设；不一致可选“一键应用”或“不应用”。关闭提示框也算不应用。选择后按角色永久记录：以后登录不再弹窗，只在聊天框显示 `/ctp` 使用提示及不一致提醒。
+
+![登录自动检测与不再弹窗（中文 GIF 演示）](assets/screenshots/demo-login-optout.zh.gif)
+
+英文演示：[配置界面](assets/screenshots/demo-config-readall.en.gif) · [登录自动检测](assets/screenshots/demo-login-optout.en.gif)
 
 ---
 
@@ -362,8 +381,9 @@ ChatTabPresets/
 │  ├─ Apply.lua                四种应用模式计划、应用、回滚、结果统计
 │  ├─ UI.lua                   独立配置窗口、两个读取按钮、四个应用按钮、关闭确认
 │  └─ Main.lua                 事件、引导、询问、应用确认、战斗排队、斜杠命令
+├─ assets/                     原创图标 logo.png、演示 GIF/静态预览（screenshots/）
 ├─ tests/                      离线 Lua 5.1 测试套件（模拟器 + 用例）
-├─ tools/                      测试运行依赖、类型生成、安装与打包脚本
+├─ tools/                      测试运行依赖、类型生成、安装/打包脚本与 GIF 生成器
 ├─ docs/                       API 核查、验收清单、测试摘要
 ├─ dist/                       发布 zip 与 SHA256
 ├─ README.md
