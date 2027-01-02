@@ -4,7 +4,7 @@
 ## Notes: Preset chat frame tabs, extract your current layout, and ask per character before applying.
 ## Notes-zhCN: 预设聊天标签页；可提取当前布局；保存后询问是否应用，其他角色首次加载时也会询问。
 ## Author: ChatTabPresets
-## Version: 1.3.0
+## Version: 1.3.1
 ## SavedVariables: ChatTabPresetsDB
 ## X-Category: Chat
 

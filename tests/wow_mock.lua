@@ -452,14 +452,21 @@ function M:InstallStaticGlobals()
     local ChatTypes = require("generated.live_chat_types")
 
     env.ChatTypeGroup = deepCopy(ChatTypes.ChatTypeGroup)
-    env.ChatTypeInfo = deepCopy(ChatTypes.ChatTypeInfo)
+    -- Mirror the live 12.1.7 proxy: ChatFrameSetup sets an __index table and
+    -- ImportAllListsToHash moves every entry into it, then wipes the raw
+    -- ChatTypeInfo table. Indexing works through __index; pairs() sees only
+    -- raw overrides (such as channel-slot swaps made by the addon).
+    local rawChatTypeInfo = deepCopy(ChatTypes.ChatTypeInfo)
+    local proxyChatTypeInfo = {}
     local idCounter = 0
-    for name, info in pairs(env.ChatTypeInfo) do
+    for name, info in pairs(rawChatTypeInfo) do
         local c = TYPE_COLORS[name] or { 1, 1, 1 }
         info.r = c[1]; info.g = c[2]; info.b = c[3]
         info.id = idCounter
         idCounter = idCounter + 1
+        proxyChatTypeInfo[name] = info
     end
+    env.ChatTypeInfo = setmetatable({}, { __index = proxyChatTypeInfo })
     env.ChatAdditionalColors = {
         DISCORD_PLAYER_NAME = { r = 1, g = 1, b = 1, id = idCounter },
     }

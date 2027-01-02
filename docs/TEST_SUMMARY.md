@@ -3,18 +3,19 @@
 - **运行日期**：2027-01-02
 - **运行环境**：Windows / CPython 3.14.8 / lupa 2.9 内置 **Lua 5.1**（离线，位于 `tools/pylibs`）
 - **运行命令**：`python tests\run_tests.py`（在 `D:\DSH_workspaces\魔兽世界\ChatTabPresets`）
-- **最终结果**：**366 passed / 0 failed / 0 skipped**
+- **最终结果**：**367 passed / 0 failed / 0 skipped**
   - 模拟器与环境自检（`--area mock`）：77 项
-  - 插件行为测试（`--area addon`）：289 项
+  - 插件行为测试（`--area addon`）：290 项
     - 其中 v1.0 基线：131 项
     - v1.1 新增：**99 项** — `75_addon_v11_ui_spec.lua` 29 项、`90_addon_v11_core_spec.lua` 32 项、`95_addon_v11_apply_spec.lua` 38 项
     - v1.1.1 新增：**26 项** — `98_addon_v111_fixes_spec.lua`
     - v1.2.0 新增：**24 项** — `99_addon_v12_login_flow_spec.lua`
     - v1.3.0 新增：**9 项** — `100_addon_v13_chat_settings_spec.lua`
+    - v1.3.1 新增：**1 项** — `100_addon_v13_chat_settings_spec.lua`（`ChatTypeInfo` 代理表回归）
 - **原始输出存档**：`dist/_test_output.txt`（本地测试日志，不进入发布 zip）
 - **测试代码**：`tests/`；运行、mock 与 v1.1 控件驱动说明见 `tests/README.md`
 
-> **权威摘要**：v1.3.0 测试基线 **366/366**（mock 77 + addon 289；v1.1 新增 99、v1.1.1 新增 26、v1.2 新增 24、v1.3 新增 9）。v1.1.1 覆盖实机 `SHOWN 0` 停靠页/数字 `isDocked=1`、读取后自动选中/命名状态、Esc 显式键盘路由；v1.2 覆盖登录聊天使用提示、全部用户文案去除预设版本号、布局一致性比较（含不可用/禁用频道）、一键应用、按角色永久“不应用”选择及旧空预设安全迁移；v1.3 覆盖频道顺序与文字颜色采集、校验/比较、replace_all 与 add_all 恢复、旧预设兼容、登录比较及回滚。未覆盖项见 `tests/README.md` 与下文第 3 节。
+> **权威摘要**：v1.3.1 测试基线 **367/367**（mock 77 + addon 290；v1.1 新增 99、v1.1.1 新增 26、v1.2 新增 24、v1.3 新增 9、v1.3.1 新增 1）。v1.1.1 覆盖实机 `SHOWN 0` 停靠页/数字 `isDocked=1`、读取后自动选中/命名状态、Esc 显式键盘路由；v1.2 覆盖登录聊天使用提示、全部用户文案去除预设版本号、布局一致性比较（含不可用/禁用频道）、一键应用、按角色永久“不应用”选择及旧空预设安全迁移；v1.3 覆盖频道顺序与文字颜色采集、校验/比较、replace_all 与 add_all 恢复、旧预设兼容、登录比较及回滚；v1.3.1 按实机 `ChatFrameSetup.lua` 的代理表/清空原始表语义新增回归，mock 同步修改。未覆盖项见 `tests/README.md` 与下文第 3 节。
 
 > 测试全部在无头（headless）模拟环境中运行，不代表真实游戏登录会话验收。实机验收项见 [IN_GAME_CHECKLIST.md](IN_GAME_CHECKLIST.md)。
 
@@ -40,7 +41,7 @@
 
 > 条目按功能归组，同一套件可能覆盖多个主题；各条末尾项数用于说明覆盖密度，相加不必等于 131。旧版 UI 冒烟已在 v1.1 中同步更新（仍全部通过）。
 
-- **加载与 TOC**：文件顺序、Interface 120107、SavedVariables、公开 API（6 项；版本断言已更新为 v1.3.0，含新增登录比较/选择 API）。
+- **加载与 TOC**：文件顺序、Interface 120107、SavedVariables、公开 API（6 项；版本断言已更新为 v1.3.1，含新增登录比较/选择 API）。
 - **校验与名称规则**：空名称、32 字节上限、非法字符、保留关键词（记录/History/Log 等）、大小写不敏感重名、容量、空预设（12 + 4 项）。
 - **数据库与角色状态**：首次/旧版本初始化、`SaveConfig` 版本递增、失败不改 DB、角色 GUID 状态、`prompted` / `appliedRevision`（8 项）。
 - **保护规则**：保留关键词、大小写、整词 `log` 不误伤 `Catalogue`/`dialog`/`login`、停靠顺序排序、内置/临时窗口跳过（4 + 5 项）。
@@ -106,9 +107,10 @@
 - **永久不应用（6 项）**：记录 `do_not_apply` + `autoApplyDeclined=true` + 时间，布局/预设不变；下次登录零弹窗，只输出登录提示与不一致聊天提醒；X/Esc 关闭等同不应用；布局再变也不弹；手动 `/ctp apply` 后只留通用提示且永久选择不清除；按 GUID 隔离，Alt 不受 Tester 影响。
 - **迁移与保护（6 项）**：已匹配且无状态不提示；旧 `prompted=true`/`appliedRevision` 不压住新差异检测，会提示；旧 `autoApplyChoice="apply"` 非免打扰；旧版空 tabs（无 `lastSavedByVersion`）且当前有自建页 → 不提供一键应用，改发聊天警告；重新读取/保存写标记后恢复常规检测；v1.2+ 标记的故意零标签预设可正常提示；已拒绝角色对无效预设只发聊天错误不弹窗。
 
-### 1.6 插件行为 — v1.3 频道顺序与文字颜色（`100_addon_v13_chat_settings_spec.lua`，9 项）
+### 1.6 插件行为 — v1.3/v1.3.1 频道顺序与文字颜色（`100_addon_v13_chat_settings_spec.lua`，10 项）
 
 - **采集（2 项）**：`ExtractCurrentLayout` 同时读取全局频道顺序、按标签页 `frame.channelList` 下标顺序读取每个标签页的频道顺序（原综合页与自建页各自保序）、`ChatTypeInfo` 消息类型颜色、按频道名映射的频道颜色及 `ChatAdditionalColors`；`frame.channelList` 存在空洞时仍按数字下标读取剩余项。
+- **代理表回归（1 项，v1.3.1）**：模拟实机 `env.ChatTypeInfo` 原始表为空、条目位于 `getmetatable(...).__index`；`pairs()` 无条目时，`CaptureChatSettings` 仍能读取 `SAY` 与 `CHANNEL1` 的颜色，`ns.GetChatTypeInfos()` 能枚举代理条目。
 - **校验与比较（2 项）**：旧预设缺省新字段时保持 `nil`（未管理）；`channelOrder` 去空白/去重/保序；颜色四分位舍入、未知类型/`colors` 中的 `CHANNEL<n>`/越界颜色丢弃并产生警告；`ConfigsHaveSameContent` 严格比较新字段（频道名不区分大小写）；`SaveConfigIfChanged` 把新增字段视为变更并升版。
 - **应用（4 项）**：replace_all 交换频道槽位并同步 `ChatTypeInfo["CHANNEL<n>"]`，按频道名恢复频道颜色、恢复消息类型与附加颜色，未保存的颜色条目不动，预览列出全局变更；add_all 在无新标签可加时仍可仅恢复全局设置，跳过预设中不存在于当前的频道，当前多出的频道保持相对顺序排在末尾，现有同名标签不被修改；旧预设不重排频道、不改颜色，预览不出现全局设置行，登录比较将未管理字段视为一致；登录比较只检查预设实际保存的颜色键，当前多出的颜色不造成不一致。
 - **回滚（1 项）**：`BuildRollbackSnapshot` 保存全局设置；应用后执行 `RestoreBackup` 能把频道顺序、频道颜色、消息类型颜色与附加颜色恢复到快照值。
@@ -149,7 +151,7 @@
 | 旧版本提示状态会阻止新版检测、且本机旧存档是空 tabs（v1.1.0 漏读遗留） | 旧 `prompted` 不再阻止检测；新增 `lastSavedByVersion` 标记，旧版空 tabs + 活自建页时禁止一键应用，只发聊天安全警告；重新读取保存后写入标记，恢复正常检测。 |
 | 空 tabs 旧配置若一键应用会删除用户标签 | 同上迁移保护；测试验证不弹窗、不改布局、无选择记录，之后保存有 tabs 的预设才恢复普通提示。 |
 
-### v1.3.0 新增功能与测试中发现的问题
+### v1.3.0/v1.3.1 新增功能与测试中发现的问题
 
 | 问题 / 需求 | 处理 |
 | --- | --- |
@@ -160,6 +162,7 @@
 | 当前角色多出的颜色造成应用后继续不匹配 | 登录比较以 `seed` 方式只取预设中保存的键进行对比；频道顺序按应用后的实际结果（预设未列出的当前频道排在末尾）比较。 |
 | 仅新增在无新标签但设置不同时被拦住 | `ConfirmDraftApply` 的仅新增空操作判断加入 `plan.globalChanges.any`；确认框与结果框列出全局设置变更/结果。 |
 | 全局设置失败时无法回滚 | replace 模式快照包含 `chatSettings`，`RestoreBackup` 一并恢复；仅新增失败路径额外保存并恢复全局设置快照；缺失接口时记录 `warnings` 并在结果框提示。 |
+| 实机测试反馈“频道的文字颜色没正确同步” | 读取实机 `SavedVariables` 发现 `channelColors`/`colors` 为空。根因：实机 `ChatFrameSetup.lua:3-12` 给 `ChatTypeInfo` 设置 `__index` 代理表，`ChatFrameUtil.lua:809-833` 的 `ImportAllListsToHash()` 把条目移入代理后 `table.wipe` 原始表，`pairs(ChatTypeInfo)` 为空。v1.3.1 用 `collectChatTypeInfos()` 枚举代理表 + 原始表 + 事件名；mock 改为同样的代理/清空结构，并新增 1 项回归。实机旧 v1.3.0 预设颜色为空，需重新读取并保存。 |
 ### v1.0 基线（保留）
 
 | 问题 | 处理 |
@@ -185,7 +188,7 @@
 - 真实客户端对 `EnableKeyboard(true)` / `SetPropagateKeyboardInput(false)`、`OnKeyDown("ESCAPE")`、`OnEscapePressed` 与 `UISpecialFrames` 的实际分发顺序/优先级；自动测试用 `PressEscape()` 简化模型（焦点输入框 → 当前键盘接管帧 → 回退），未启动游戏实测；战斗中的受保护行为也只按已知 API 限制建模。旧 `75` 中直接 `Hide()` 的用例覆盖回退和程序性隐藏，不是真实按键验收。
 - v1.1.1 的“全部读取”根因由 12.1.7 源码 + 真实 `chat-cache.txt` 静态核对确认；新版本尚未在登录会话中重新点击（旧 bug 版本的存档 rev4 仍可能含空 `tabs`，需用新版重新读取并保存/应用）。
 - v1.2.0 的登录自动差异比较、一键应用入口、永久“不应用”选择与登录聊天提示仅通过无头模拟/fake UI 验证；真实客户端聊天框显示、登录时序、未加入/禁用/社区频道与真实布局差异未重新实机点击。旧版空 tabs 的保护是基于本机观察到的手册安全启发式，不是通用数据修复；旧存档需重新读取/保存。
-- v1.3.0 的全局频道顺序、每标签频道顺序与文字颜色仅通过 mock 与无头测试验证；真实客户端的 `C_ChatInfo.SwapChatChannelsByChannelIndex` 行为、`UPDATE_CHAT_COLOR` 事件同步、颜色持久化到 `chat-cache.txt`、`frame.channelList` 在重载后的顺序以及登录比较结果尚未实机验收。需在游戏内应用后 `/reload`，核对聊天设置“频道”页顺序/色块和再次登录是否提示。
+- v1.3.0 实机测试发现颜色为空：已从实机 `SavedVariables`（`colors`/`channelColors` 为空而 `additionalColors` 有值）结合源码确认根因是 `ChatTypeInfo` 在实机被代理并清空原始表（`pairs()` 为空）。v1.3.1 修复并通过新增代理表测试；修复后的读取/应用仍需实机复测。`C_ChatInfo.SwapChatChannelsByChannelIndex` 的实际排序、`UPDATE_CHAT_COLOR` 事件同步、颜色持久化到 `chat-cache.txt`、`frame.channelList` 重载后的顺序以及登录比较结果尚未实机验收；需在游戏内应用后 `/reload` 核对。
 - 真实 `SETTINGS_LOADED` / `UPDATE_CHAT_WINDOWS` 触发顺序与次数；9 秒超时兜底在实机上的表现。
 - C API 对 `chat-cache.txt` 的实际落盘时机；应用后立即 `/reload` 的持久性；SavedVariables 文件落盘。
 - 12.1.7 对标签名称长度/重名/频道名的真实限制。
@@ -201,7 +204,7 @@ cd D:\DSH_workspaces\魔兽世界\ChatTabPresets
 python tests\run_tests.py
 python tests\run_tests.py -v          # 逐项列出通过用例
 python tests\run_tests.py --area mock # 仅模拟器自检（77）
-python tests\run_tests.py --area addon # 仅插件行为（289）
+python tests\run_tests.py --area addon # 仅插件行为（290）
 python tests\run_tests.py -k "Real UI v1.1"
 python tests\run_tests.py -k "v1.1"
 ```

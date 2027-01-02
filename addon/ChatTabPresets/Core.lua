@@ -6,7 +6,7 @@ local addonName, ns = ...
 _G.ChatTabPresets = ns
 
 ns.ADDON_NAME = addonName or "ChatTabPresets"
-ns.VERSION = "1.3.0"
+ns.VERSION = "1.3.1"
 ns.SCHEMA_VERSION = 1
 ns.MAX_TAB_NAME_BYTES = 32
 -- 12.1.7 mainline reserves General, Combat Log and the Voice/TTS window (3),
@@ -615,6 +615,54 @@ function ns.ResolveChannelOrder(currentOrder, savedOrder)
     return result
 end
 
+-- Live 12.1.7 wraps ChatTypeInfo with a proxy table: ChatFrameSetup installs
+-- a metatable whose __index is a plain table, then ImportAllListsToHash moves
+-- every entry into that __index table and wipes the raw ChatTypeInfo table.
+-- Indexing ChatTypeInfo[key] still works through __index, but pairs() on the
+-- proxy returns nothing. Collect keys from the proxy, raw overrides (such as
+-- our channel-slot swaps) and ChatTypeGroup event names so colour capture
+-- works both in the real client and in unit tests.
+local function collectChatTypeInfos()
+    local found = {}
+    if type(ChatTypeInfo) ~= "table" then
+        return found
+    end
+    local function addKey(key)
+        if type(key) ~= "string" or found[key] ~= nil then
+            return
+        end
+        local info = ChatTypeInfo[key]
+        if type(info) == "table" then
+            found[key] = info
+        end
+    end
+    local ok, meta = pcall(getmetatable, ChatTypeInfo)
+    if ok and type(meta) == "table" and type(meta.__index) == "table" then
+        for key in pairs(meta.__index) do
+            addKey(key)
+        end
+    end
+    for key in pairs(ChatTypeInfo) do
+        addKey(key)
+    end
+    if type(ChatTypeGroup) == "table" then
+        for _, events in pairs(ChatTypeGroup) do
+            if type(events) == "table" then
+                for _, eventName in ipairs(events) do
+                    if type(eventName) == "string" and eventName:sub(1, 9) == "CHAT_MSG_" then
+                        addKey(eventName:sub(10))
+                    end
+                end
+            end
+        end
+    end
+    return found
+end
+
+function ns.GetChatTypeInfos()
+    return collectChatTypeInfos()
+end
+
 -- Captures character-wide chat text settings that live outside a single tab:
 -- the global channel order and the text colours of message types and channels.
 -- Preset-specific fields are added by callers; this only reads current state.
@@ -654,21 +702,18 @@ function ns.CaptureChatSettings()
         return { r = clamp(r), g = clamp(g), b = clamp(b) }
     end
 
-    if type(ChatTypeInfo) == "table" then
-        for typeName, info in pairs(ChatTypeInfo) do
-            if type(typeName) == "string" then
-                local color = copyColor(info)
-                if color then
-                    local channelIndex = tonumber(typeName:match("^CHANNEL(%d+)$"))
-                    if channelIndex then
-                        local channelName = channelNameByIndex[channelIndex]
-                        if channelName then
-                            settings.channelColors[channelName] = color
-                        end
-                    else
-                        settings.colors[typeName] = color
-                    end
+    local chatTypeInfos = collectChatTypeInfos()
+    for typeName, info in pairs(chatTypeInfos) do
+        local color = copyColor(info)
+        if color then
+            local channelIndex = tonumber(typeName:match("^CHANNEL(%d+)$"))
+            if channelIndex then
+                local channelName = channelNameByIndex[channelIndex]
+                if channelName then
+                    settings.channelColors[channelName] = color
                 end
+            else
+                settings.colors[typeName] = color
             end
         end
     end

@@ -37,7 +37,9 @@ local function channelNames(env)
 end
 
 local function colorsBackToDefault(env)
-    for _, info in pairs(env.ChatTypeInfo) do
+    local meta = getmetatable(env.ChatTypeInfo)
+    local entries = meta and meta.__index or env.ChatTypeInfo
+    for _, info in pairs(entries) do
         info.r, info.g, info.b = 1, 1, 1
     end
     for _, info in pairs(env.ChatAdditionalColors) do
@@ -129,6 +131,23 @@ Test.describe("v1.3 chat settings: capture", function()
         env.ChatFrame1.channelList[2] = nil
         local spec = ns.CaptureFrameSpec(1)
         assertListEqual(spec.channels, { "General", "LocalDefense" })
+    end)
+
+    Test.it("reads colors through the live ChatTypeInfo proxy even when pairs() is empty", function(t)
+        local h = newAddon(t)
+        local ns, env = h.ns, h.env
+        colorsBackToDefault(env)
+        env.ChatTypeInfo.SAY.r, env.ChatTypeInfo.SAY.g, env.ChatTypeInfo.SAY.b = 0.12, 0.34, 0.56
+        env.ChatTypeInfo.CHANNEL1.r, env.ChatTypeInfo.CHANNEL1.g, env.ChatTypeInfo.CHANNEL1.b = 0.65, 0.43, 0.21
+        local rawCount = 0
+        for _ in pairs(env.ChatTypeInfo) do rawCount = rawCount + 1 end
+        assertEqual(rawCount, 0, "the live proxy has an empty raw table")
+        local settings = ns.CaptureChatSettings()
+        assertColor(settings.colors.SAY, color(0.12, 0.34, 0.56), "SAY via proxy")
+        assertColor(settings.channelColors.General, color(0.65, 0.43, 0.21), "General via proxy")
+        local infos = ns.GetChatTypeInfos()
+        assertNotNil(infos.SAY)
+        assertNotNil(infos.CHANNEL1)
     end)
 end)
 

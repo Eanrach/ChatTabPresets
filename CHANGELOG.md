@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.3.1 — 2027-01-02
+
+Hotfix for chat text color capture in the live 12.1.7 client.
+
+### Fixed
+
+- **Chat text colors were not captured**: v1.3.0 enumerated `ChatTypeInfo`
+  with `pairs()`. In the live client `ChatFrameSetup.lua` wraps
+  `ChatTypeInfo` with a proxy table and `ImportAllListsToHash()` moves every
+  entry into `getmetatable(ChatTypeInfo).__index`, then wipes the raw table.
+  `ChatTypeInfo[key]` still works, but `pairs(ChatTypeInfo)` returns nothing,
+  so `CaptureChatSettings()` produced empty `colors` and `channelColors`.
+  The new `collectChatTypeInfos()` helper reads entries from the proxy table,
+  raw overrides and ChatTypeGroup event names; capture now records message
+  type colors and channel colors as intended. The mock now mirrors the live
+  proxy/wiped-table layout so the regression is covered.
+
+### Upgrade notes
+
+- Presets saved by v1.3.0 may have empty `colors` / `channelColors` tables.
+  After installing v1.3.1, open `/ctp`, click either read button (for example
+  “读取全部标签页”), and save the preset again to capture the current colors.
+
 ## 1.3.0 — 2027-01-02
 
 Global channel order, per-tab channel order and chat text colors added to presets.

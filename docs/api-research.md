@@ -882,7 +882,7 @@ end
 
 ---
 
-## 14. v1.3 追加核查：频道排序、文字颜色与勾选项
+## 14. v1.3/v1.3.1 追加核查：频道排序、文字颜色与勾选项
 
 用户要求预设同时保存“频道排序、颜色设置、勾选的选择”。对 12.1.7 源码（commit `1b7e710`）只读核对结果如下。
 
@@ -904,11 +904,12 @@ end
 - 消息类型与频道色块点击后由色块打开 `ColorPickerFrame`；确认回调调用 `ChangeChatColor(type, r, g, b)`（`ChatConfigFrame.lua:1511-1544`），频道色块的 `type` 为 `CHANNEL<channelID>`（`:1738`）。附加颜色色块（`DISCORD_PLAYER_NAME`）同样调用 `ChangeChatColor`（`:1535-1538`），由事件处理写入 `ChatAdditionalColors`（`ChatFrameOverrides.lua:144-170`）。
 - `ChangeChatColor` / `SetChatColorNameByClass` 本身是 C 全局函数（UI 源码中没有 Lua 实现）。事件 `UPDATE_CHAT_COLOR` 把 `ChatTypeInfo[type].r/g/b` 更新为广播值，`WHISPER` 同步 `REPLY`（`ChatFrameOverrides.lua:145-171`）；`UPDATE_CHAT_COLOR_NAME_BY_CLASS` 更新 `colorNameByClass`（`:172-183`）。
 - `ChatTypeInfo` 与 `ChatAdditionalColors` 的初始占位色在 `Blizzard_ChatFrameBase/Shared/ChatTypeInfoColors.lua:1-22` 定义；实际颜色在聊天设置加载后由 C 侧填充。
+- **代理表陷阱（v1.3.0 实机 bug 根因）**：`Blizzard_ChatFrameBase/Shared/ChatFrameSetup.lua:3-12` 用 `setmetatable(ChatTypeInfo, { __index = {} })` 包装 `ChatTypeInfo`；同一文件随后调用 `ChatFrameUtil.ImportAllListsToHash()`，其 `ImportListToHash`（`Shared/ChatFrameUtil.lua:809-833`）逐个把原始条目移入 `getmetatable(ChatTypeInfo).__index`，最后 `securecallfunction(tWipe, list)` 清空原始表。因此实机 `ChatTypeInfo[key]` 索引仍正常，但 `pairs(ChatTypeInfo)` 为空；v1.3.0 用 `pairs()` 枚举导致实机 `colors`/`channelColors` 采集为空，而未被代理包装的 `ChatAdditionalColors` 正常。v1.3.1 改为读取代理表、原始表（含本插件交换产生的 raw 覆盖）以及 `ChatTypeGroup` 事件名回退。`ChatTypeInfoColors.lua` 已写入的 `r/g/b` 值是普通数值，因此枚举到条目后即可取得颜色。
 - 官方 UI 的 `GetChatWindowInfo` 系列（`FloatingChatFrame.lua:466-500`）返回的是窗口背景 `r,g,b,a`、字号、锁定、docked、uninteractable，与聊天文字颜色是两套设置；标签标题颜色在 12.1.7 UI 源码中未找到独立接口（未找到 `FCF_SetTabColor` 等）。
 
 ### 14.4 本版取舍与未覆盖
 
 - 预设新增字段：`channelOrder`、`channelColors`（按频道名）、`colors`、`additionalColors`。由于它们属于角色级聊天设置，不按标签页拆分，四种应用模式都会恢复。
-- 颜色捕获覆盖 `ChatTypeInfo` 中所有带数值 `r/g/b` 的非 `CHANNEL<n>` 条目和 `ChatAdditionalColors`；`CHANNEL<n>` 条目只对应当前 `GetChannelList` 可见频道，按频道名保存。应用时按当前槽位解析，频道重排后仍能落到正确频道。
+- 颜色捕获通过代理表枚举 `ChatTypeInfo` 中所有带数值 `r/g/b` 的非 `CHANNEL<n>` 条目，并读取 `ChatAdditionalColors`；`CHANNEL<n>` 条目只对应当前 `GetChannelList` 可见频道，按频道名保存。应用时按当前槽位解析，频道重排后仍能落到正确频道。
 - 不保存窗口背景色/透明度/字体/锁定/位置、`colorNameByClass` 开关、战斗记录筛选器颜色。`ChatConfigFrame.lua` 的战斗记录颜色在 `CHATCONFIG_SELECTED_FILTER.colors` 中，属于另一套筛选器配置，未纳入本次范围。
-- 待实机确认：`ChangeChatColor` 的可用类型范围与调用后的同步/落盘时机；`SwapChatChannelsByChannelIndex` 对禁用/区域频道的行为；重载后 `frame.channelList` 的实际顺序是否保持；颜色 4 位小数舍入与 SavedVariables 序列化后的相等性；登录比较在真实登录时序下是否稳定。
+- 实机验证记录：v1.3.0 在真实客户端读取后，`ChatTabPresets.lua` 中 `channelOrder` 与 `additionalColors` 正常而 `colors`/`channelColors` 为空，结合上述代理表源码定位到根因。v1.3.1 修复后仍需实机复测颜色读取与应用。另待实机确认：`ChangeChatColor` 的可用类型范围与调用后的同步/落盘时机；`SwapChatChannelsByChannelIndex` 对禁用/区域频道的行为；重载后 `frame.channelList` 的实际顺序是否保持；颜色 4 位小数舍入与 SavedVariables 序列化后的相等性；登录比较在真实登录时序下是否稳定。

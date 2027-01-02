@@ -4,16 +4,16 @@
 
 - **目标游戏版本**：正式服 **12.1.7**，TOC Interface **120107**
 - **核对版本**：12.1.7.71586（2026-12-18 UI 源码；本机 `_retail_/Wow.exe` 同为 12.1.7.71586）
-- **当前插件版本**：**1.3.0**
+- **当前插件版本**：**1.3.1**
 - **支持语言**：简体中文（`zhCN`）、英文（其余客户端语言回退英文）
 - **不依赖任何第三方库**
 - **项目主页**：[GitHub](https://github.com/Eanrach/ChatTabPresets) · [新手盒子](https://www.wclbox.com/games/1/PluginItem/50365?version=2) · [NGA 发布帖](https://bbs.nga.cn/read.php?tid=48141171) · [CurseForge](https://www.curseforge.com/wow/addons/chattabpresets) · [GitHub Releases](https://github.com/Eanrach/ChatTabPresets/releases/latest)
 
-> 本插件按 12.1.7 的实际聊天框源码编写，并已通过无头模拟器自动测试。**v1.3.0** 在预设中增加全局频道顺序、每个标签页内频道顺序、消息类型/频道/附加聊天文字颜色；应用任一模式时一并恢复，登录比对也会检测这些差异。旧版预设若没有这些字段，继续按原标签内容比较，不重排频道也不改文字颜色，直到重新读取并保存。v1.2.0 的登录自动比对、一键应用和按角色“不应用”保持不变；界面、聊天与状态文字仍不显示预设版本号 / revision，并在登录时输出 `/ctp` 使用提示。v1.1.1 已修复非当前停靠页漏读与 `/ctp` Esc 关闭。实际客户端验收仍需人工完成，完整清单见 [docs/IN_GAME_CHECKLIST.md](docs/IN_GAME_CHECKLIST.md)。
+> 本插件按 12.1.7 的实际聊天框源码编写，并已通过无头模拟器自动测试。**v1.3.1** 修复 12.1.7 客户端 `ChatTypeInfo` 代理表（原始表被清空，`pairs()` 为空）导致文字颜色未采集的问题；v1.3.0 保存的预设可能缺少颜色，升级后请重新点击任一读取按钮并保存。v1.3.0 在预设中增加全局频道顺序、每个标签页内频道顺序、消息类型/频道/附加聊天文字颜色；应用任一模式时一并恢复，登录比对也会检测这些差异。旧版预设若没有这些字段，继续按原标签内容比较，不重排频道也不改文字颜色，直到重新读取并保存。v1.2.0 的登录自动比对、一键应用和按角色“不应用”保持不变；界面、聊天与状态文字仍不显示预设版本号 / revision，并在登录时输出 `/ctp` 使用提示。实际客户端验收仍需人工完成，完整清单见 [docs/IN_GAME_CHECKLIST.md](docs/IN_GAME_CHECKLIST.md)。
 
 ## 界面演示（GIF）
 
-> 以下动图是依据 v1.2.0 **实际界面布局、配色与中文/英文文案离线渲染的演示预览**（v1.3.0 的窗口布局与按钮位置未变；不是游戏客户端录屏，不含游戏美术素材）。静态首帧与英文版位于 [`assets/screenshots/`](assets/screenshots/)。
+> 以下动图是依据 v1.2.0 **实际界面布局、配色与中文/英文文案离线渲染的演示预览**（v1.3.1 的窗口布局与按钮位置未变；不是游戏客户端录屏，不含游戏美术素材）。静态首帧与英文版位于 [`assets/screenshots/`](assets/screenshots/)。
 
 ### 配置界面：一键读取全部停靠标签页
 
@@ -168,7 +168,7 @@
 
 ### 方式 A：发布压缩包
 
-将 `dist/ChatTabPresets-v1.3.0.zip` 解压到：
+将 `dist/ChatTabPresets-v1.3.1.zip` 解压到：
 
 ```text
 C:\Program Files (x86)\World of Warcraft\_retail_\Interface\AddOns\
@@ -369,7 +369,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\install.ps1
 - 如果玩家在应用后手动改动标签布局，下次登录会重新检测到不一致并提醒（除非该角色已选择“不应用”）；当前会话内不会持续监视即时改动。
 - 比较时忽略当前角色未加入或已禁用的频道（应用本来也会跳过它们），因此“一键应用”后即使出现“部分频道未启用”，也不会仅因这些频道而每次登录重复提示；频道以后可用但尚未应用时才会成为真实差异。
 - **旧版空标签预设保护**：v1.2 之前保存的预设若没有任何自建标签页，而当前角色仍有可删除自建标签页，登录时不会弹出一键应用（避免旧版读全部漏读导致的空预设一键删光现有标签），改为聊天框警告并请打开 `/ctp` → “读取全部标签页”重新保存。v1.2 保存后会写入内部 `lastSavedByVersion`，之后正常比较/提示。
-- **v1.3 全局设置的已核对范围**：频道顺序与文字颜色的写入接口来自 12.1.7 官方聊天设置源码（`ChatConfigFrame.lua`），无头测试覆盖了交换槽位、`ChatTypeInfo`/`ChatAdditionalColors` 更新、登录比较与回滚；尚未在真实客户端点击验证。实机应用后建议 `/reload` 再查看聊天设置“频道”页顺序、色块颜色以及一次登录比对是否一致。
+- **v1.3 全局设置的已核对范围**：频道顺序与文字颜色的写入接口来自 12.1.7 官方聊天设置源码（`ChatConfigFrame.lua`）。实机首次读取暴露出 `ChatTypeInfo` 被 `ChatFrameSetup.lua` 包装成代理表并在 `ImportAllListsToHash()` 中清空原始表的问题，v1.3.1 已改为从代理表枚举并补充无头回归；实机 `SavedVariables` 中空 `colors`/`channelColors` 的现象已用于定位根因。修复后的读取与颜色应用仍需在真实客户端复测；实机应用后建议 `/reload` 再查看聊天设置“频道”页顺序、色块颜色以及一次登录比对是否一致。
 - 本机账号数据只读核对过真实 `chat-cache.txt` 的标签布局（如内置“记录”窗口与“战利品/剧情/团队”停靠顺序），用于验证保留策略与顺序；v1.2 的登录提示/自动比对/免打扰选择尚未在真实登录会话中点击验收。
 
 ---
@@ -382,7 +382,7 @@ python tests\run_tests.py
 ```
 
 - 使用 `tools/pylibs` 内置的 lupa 2.9（Lua 5.1），完全离线，不需要 WoW 客户端。
-- 覆盖：v1.0 的全部流程 + v1.1 的读取合并（全部/选中/同名/追加/保留/跳过/上限）、四种应用模式（计划/应用/容量/选中保持/仅新增跳过/回滚）、关闭确认（X/Esc/保存/不保存/取消）、真实 UI 无头冒烟；v1.1.1 的 26 项回归覆盖实机形态的 `SHOWN 0` 停靠页、数字 `isDocked=1`、读取后选中与命名状态及 Esc 路径；v1.2.0 新增 24 项覆盖登录聊天提示、全局去除版本号文案、布局比较（含不可用频道）、一键应用、永久“不应用”选择与旧数据迁移保护；v1.3.0 新增 9 项覆盖频道顺序与文字颜色采集、颜色/顺序校验、四种应用模式恢复、仅新增设置生效、旧预设兼容、登录比较与回滚。总计 **366 项**。
+- 覆盖：v1.0 的全部流程 + v1.1 的读取合并（全部/选中/同名/追加/保留/跳过/上限）、四种应用模式（计划/应用/容量/选中保持/仅新增跳过/回滚）、关闭确认（X/Esc/保存/不保存/取消）、真实 UI 无头冒烟；v1.1.1 的 26 项回归覆盖实机形态的 `SHOWN 0` 停靠页、数字 `isDocked=1`、读取后选中与命名状态及 Esc 路径；v1.2.0 新增 24 项覆盖登录聊天提示、全局去除版本号文案、布局比较（含不可用频道）、一键应用、永久“不应用”选择与旧数据迁移保护；v1.3.0 新增 9 项覆盖频道顺序与文字颜色采集、颜色/顺序校验、四种应用模式恢复、仅新增设置生效、旧预设兼容、登录比较与回滚；v1.3.1 新增 1 项 `ChatTypeInfo` 代理表回归并让 mock 采用实机代理结构。总计 **367 项**。
 - 详细说明见 [tests/README.md](tests/README.md)；最终结果摘要见 [docs/TEST_SUMMARY.md](docs/TEST_SUMMARY.md)。
 
 > 模拟测试不能替代真实客户端验收：模板可用性、`SETTINGS_LOADED` 实机时序、`chat-cache` 落盘、与 NDui 等皮肤插件的视觉交互，建议按 [docs/IN_GAME_CHECKLIST.md](docs/IN_GAME_CHECKLIST.md) 逐项确认。
@@ -394,7 +394,7 @@ python tests\run_tests.py
 ```text
 ChatTabPresets/
 ├─ addon/ChatTabPresets/       插件本体（复制到 Interface\AddOns）
-│  ├─ ChatTabPresets.toc       TOC：Interface 120107 / SavedVariables / Version 1.3.0
+│  ├─ ChatTabPresets.toc       TOC：Interface 120107 / SavedVariables / Version 1.3.1
 │  ├─ Locales.lua              中英文本地化、消息组标签、新按钮/确认框文案
 │  ├─ Core.lua                 数据库、读取/合并、校验、保护规则、角色状态、按需保存
 │  ├─ Apply.lua                四种应用模式计划、应用、回滚、结果统计
