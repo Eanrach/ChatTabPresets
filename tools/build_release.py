@@ -25,6 +25,13 @@ ADDON_NAME = "ChatTabPresets"
 ADDON_DIR = ROOT / "addon" / ADDON_NAME
 EXPECTED_INTERFACE = "120107"
 
+# Local checkout prefixes that must not be shipped in the public README inside
+# the release archive. The repository copy keeps the user's working paths.
+README_LOCAL_PREFIXES = (
+    "D:\\DSH_workspaces\\魔兽世界\\ChatTabPresets",
+    "D:/DSH_workspaces/魔兽世界/ChatTabPresets",
+)
+
 
 def read_toc_meta(toc_path: Path) -> dict[str, str]:
     meta: dict[str, str] = {}
@@ -90,7 +97,13 @@ def main(argv: list[str] | None = None) -> int:
             if arcname in seen:
                 continue
             seen.add(arcname)
-            zf.write(path, arcname)
+            if path.name == "README.md":
+                text = path.read_text(encoding="utf-8")
+                for prefix in README_LOCAL_PREFIXES:
+                    text = text.replace(prefix, "<仓库目录>")
+                zf.writestr(arcname, text.encode("utf-8"))
+            else:
+                zf.write(path, arcname)
         # Explicit directory entry so empty/odd unzip tools retain the folder.
         zf.writestr(zipfile.ZipInfo(f"{ADDON_NAME}/"), b"")
 

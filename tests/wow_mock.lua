@@ -460,6 +460,9 @@ function M:InstallStaticGlobals()
         info.id = idCounter
         idCounter = idCounter + 1
     end
+    env.ChatAdditionalColors = {
+        DISCORD_PLAYER_NAME = { r = 1, g = 1, b = 1, id = idCounter },
+    }
     env.ChatTypeGroupInverted = {}
     for group, events in pairs(env.ChatTypeGroup) do
         for _, ev in ipairs(events) do env.ChatTypeGroupInverted[ev] = group end
@@ -1576,6 +1579,47 @@ function M:GetChannelList()
     return unpack(out)
 end
 
+-- Mirrors the official channel-slot swap used by Chat Settings > Channels:
+-- the channel names (and disabled flags) change slots; the slot ids stay.
+function M:SwapChatChannelsByChannelIndex(firstIndex, secondIndex)
+    local first, second
+    for _, channel in ipairs(self.state.joined) do
+        if channel.id == firstIndex then first = channel end
+        if channel.id == secondIndex then second = channel end
+    end
+    if not first or not second or first == second then
+        return false
+    end
+    first.name, second.name = second.name, first.name
+    first.shortcut, second.shortcut = second.shortcut, first.shortcut
+    first.disabled, second.disabled = second.disabled, first.disabled
+    return true
+end
+
+-- Mirrors ChangeChatColor + the UPDATE_CHAT_COLOR event handler: the colour
+-- entry is updated in place, and REPLY follows WHISPER like the live client.
+function M:ChangeChatColor(chatType, r, g, b)
+    local key = string.upper(tostring(chatType))
+    local info = self.env.ChatTypeInfo[key] or self.env.ChatAdditionalColors[key]
+    if not info then
+        return false
+    end
+    info.r, info.g, info.b = r, g, b
+    if key == "WHISPER" then
+        local reply = self.env.ChatTypeInfo.REPLY
+        if reply then
+            reply.r, reply.g, reply.b = r, g, b
+        end
+    end
+    local calls = self.state.chatColorCalls
+    if not calls then
+        calls = {}
+        self.state.chatColorCalls = calls
+    end
+    calls[#calls + 1] = { type = key, r = r, g = g, b = b }
+    return true
+end
+
 function M:GetNumDisplayChannels()
     return #self.state.joined
 end
@@ -2194,6 +2238,7 @@ function M:InstallAPI()
     env.GetNumDisplayChannels = function() return world:GetNumDisplayChannels() end
     env.GetChannelDisplayInfo = function(i) return world:GetChannelDisplayInfo(i) end
     env.GetChannelShortcut = function(ref) return world:GetChannelShortcut(ref) end
+    env.ChangeChatColor = function(chatType, r, g, b) return world:ChangeChatColor(chatType, r, g, b) end
 
     -- C_ChatInfo
     env.C_ChatInfo = {
@@ -2201,6 +2246,9 @@ function M:InstallAPI()
         GetChannelList = function() return world:GetChannelList() end,
         GetChannelShortcut = function(ref) return world:GetChannelShortcut(ref) end,
         GetChannelShortcutForChannelID = function(id) return world:GetChannelShortcut(id) end,
+        SwapChatChannelsByChannelIndex = function(first, second)
+            return world:SwapChatChannelsByChannelIndex(first, second)
+        end,
         GetGeneralChannelID = function()
             local c = world:FindChannel("General")
             return c and c.id or 0

@@ -213,6 +213,7 @@ function ns.GetApplyPlan(config, opts)
 
     normalized.revision = tonumber(config.revision) or normalized.revision or 0
     normalized.updatedAt = tonumber(config.updatedAt) or normalized.updatedAt or 0
+    local globalChanges = ns.GetChatSettingsChanges(normalized)
 
     return {
         mode = mode,
@@ -235,7 +236,239 @@ function ns.GetApplyPlan(config, opts)
         kept = ns.DeepCopy(current.kept),
         updateGeneral = updateGeneral,
         deleteRemovable = deleteRemovable,
+        globalChanges = globalChanges,
     }, nil
+end
+
+-- ---------------------------------------------------------------------------
+-- Character-wide chat text settings (channel order and text colours)
+-- ---------------------------------------------------------------------------
+
+local COLOR_TOLERANCE = 0.0001
+
+local function colorDiffers(info, color)
+    if type(info) ~= "table" or type(color) ~= "table" then
+        return false
+    end
+    local function near(a, b)
+        return type(a) == "number" and type(b) == "number" and math.abs(a - b) <= COLOR_TOLERANCE
+    end
+    return not (near(info.r, color.r) and near(info.g, color.g) and near(info.b, color.b))
+end
+
+local function findColorByName(map, name)
+    if type(map) ~= "table" or type(name) ~= "string" then
+        return nil
+    end
+    local exact = map[name]
+    if exact ~= nil then
+        return exact
+    end
+    local lower = ns.Lower(name)
+    for key, value in pairs(map) do
+        if type(key) == "string" and ns.Lower(key) == lower then
+            return value
+        end
+    end
+    return nil
+end
+
+-- Read-only preview of what ApplyChatSettings would change. Used by the
+-- confirmation dialog without mutating any chat state.
+function ns.GetChatSettingsChanges(settings)
+    local changes = {
+        channelOrder = false,
+        colors = 0,
+        channelColors = 0,
+        additionalColors = 0,
+    }
+    if type(settings) ~= "table" then
+        changes.anyColors = false
+        changes.any = false
+        return changes
+    end
+    if type(settings.channelOrder) == "table" then
+        local current = ns.GetChannelOrder()
+        local target = ns.ResolveChannelOrder(current, settings.channelOrder)
+        for index = 1, #current do
+            if ns.Lower(current[index]) ~= ns.Lower(target[index] or "") then
+                changes.channelOrder = true
+                break
+            end
+        end
+    end
+    if type(settings.colors) == "table" and type(ChatTypeInfo) == "table" then
+        for typeName, color in pairs(settings.colors) do
+            if colorDiffers(ChatTypeInfo[typeName], color) then
+                changes.colors = changes.colors + 1
+            end
+        end
+    end
+    if type(settings.channelColors) == "table" and type(ChatTypeInfo) == "table" then
+        for _, entry in ipairs(ns.GetOrderedChannelEntries()) do
+            local color = findColorByName(settings.channelColors, entry.name)
+            if color and colorDiffers(ChatTypeInfo["CHANNEL" .. tostring(entry.id)], color) then
+                changes.channelColors = changes.channelColors + 1
+            end
+        end
+    end
+    if type(settings.additionalColors) == "table" and type(ChatAdditionalColors) == "table" then
+        for typeName, color in pairs(settings.additionalColors) do
+            if colorDiffers(ChatAdditionalColors[typeName], color) then
+                changes.additionalColors = changes.additionalColors + 1
+            end
+        end
+    end
+    changes.anyColors = (changes.colors + changes.channelColors + changes.additionalColors) > 0
+    changes.any = changes.channelOrder or changes.anyColors
+    return changes
+end
+
+-- Applies character-wide chat text settings from a preset. Fields absent from
+-- the preset (legacy presets) are left untouched. Never raises for missing
+-- optional APIs; problems are recorded in stats.warnings. Returns statistics.
+function ns.ApplyChatSettings(settings)
+    local stats = {
+        channelOrderChanged = false,
+        channelOrderSwaps = 0,
+        colorsChanged = 0,
+        channelColorsChanged = 0,
+        additionalColorsChanged = 0,
+        warnings = {},
+    }
+    local function warn(code)
+        stats.warnings[#stats.warnings + 1] = code
+    end
+    if type(settings) ~= "table" then
+        stats.anyColors = false
+        stats.any = false
+        return stats
+    end
+
+    local orderedEntries = ns.GetOrderedChannelEntries()
+    local currentNames = {}
+    for index, entry in ipairs(orderedEntries) do
+        currentNames[index] = entry.name
+    end
+
+    -- 1) Global channel order. The official Chat Settings drag handler swaps
+    -- both the channel slots and their ChatTypeInfo CHANNEL<n> entries, so do
+    -- the same. Channels in the preset but not joined here are ignored; live
+    -- channels absent from the preset keep their relative order at the end.
+    if type(settings.channelOrder) == "table" then
+        local target = ns.ResolveChannelOrder(currentNames, settings.channelOrder)
+        local swapAPI = type(C_ChatInfo) == "table" and type(C_ChatInfo.SwapChatChannelsByChannelIndex) == "function"
+        if not swapAPI then
+            warn("channel_order_api_missing")
+        else
+            for position = 1, #target do
+                if ns.Lower(currentNames[position]) ~= ns.Lower(target[position]) then
+                    local swapWith
+                    for candidate = position + 1, #currentNames do
+                        if ns.Lower(currentNames[candidate]) == ns.Lower(target[position]) then
+                            swapWith = candidate
+                            break
+                        end
+                    end
+                    if swapWith then
+                        local first, second = orderedEntries[position], orderedEntries[swapWith]
+                        local ok, result = pcall(
+                            C_ChatInfo.SwapChatChannelsByChannelIndex,
+                            first.id,
+                            second.id
+                        )
+                        if not ok or result == false then
+                            warn("channel_order_failed")
+                            break
+                        end
+                        if type(ChatTypeInfo) == "table" then
+                            local firstKey = "CHANNEL" .. tostring(first.id)
+                            local secondKey = "CHANNEL" .. tostring(second.id)
+                            ChatTypeInfo[firstKey], ChatTypeInfo[secondKey] =
+                                ChatTypeInfo[secondKey], ChatTypeInfo[firstKey]
+                        end
+                        first.name, second.name = second.name, first.name
+                        currentNames[position], currentNames[swapWith] =
+                            currentNames[swapWith], currentNames[position]
+                        stats.channelOrderSwaps = stats.channelOrderSwaps + 1
+                    end
+                end
+            end
+            -- Compare the resulting order with the intended order.
+            for position = 1, #target do
+                if ns.Lower(currentNames[position]) ~= ns.Lower(target[position]) then
+                    stats.channelOrderChanged = true
+                    break
+                end
+            end
+            stats.channelOrderChanged = stats.channelOrderChanged or stats.channelOrderSwaps > 0
+        end
+    end
+
+    -- 2) Channel text colours, keyed by channel name. Resolve the current
+    -- CHANNEL<n> slot after any reordering above.
+    if type(settings.channelColors) == "table" then
+        if type(ChatTypeInfo) ~= "table" or type(ChangeChatColor) ~= "function" then
+            warn("chat_color_api_missing")
+        else
+            for _, entry in ipairs(orderedEntries) do
+                local color = findColorByName(settings.channelColors, entry.name)
+                local key = "CHANNEL" .. tostring(entry.id)
+                local info = ChatTypeInfo[key]
+                if color and type(info) == "table" and colorDiffers(info, color) then
+                    local ok = pcall(ChangeChatColor, key, color.r, color.g, color.b)
+                    if ok then
+                        stats.channelColorsChanged = stats.channelColorsChanged + 1
+                    else
+                        warn("chat_color_failed")
+                    end
+                end
+            end
+        end
+    end
+
+    -- 3) Message-type text colours.
+    if type(settings.colors) == "table" then
+        if type(ChatTypeInfo) ~= "table" or type(ChangeChatColor) ~= "function" then
+            warn("chat_color_api_missing")
+        else
+            for typeName, color in pairs(settings.colors) do
+                local info = ChatTypeInfo[typeName]
+                if type(info) == "table" and colorDiffers(info, color) then
+                    local ok = pcall(ChangeChatColor, typeName, color.r, color.g, color.b)
+                    if ok then
+                        stats.colorsChanged = stats.colorsChanged + 1
+                    else
+                        warn("chat_color_failed")
+                    end
+                end
+            end
+        end
+    end
+
+    -- 4) Additional chat colours (e.g. DISCORD_PLAYER_NAME).
+    if type(settings.additionalColors) == "table" then
+        if type(ChatAdditionalColors) ~= "table" or type(ChangeChatColor) ~= "function" then
+            warn("chat_color_api_missing")
+        else
+            for typeName, color in pairs(settings.additionalColors) do
+                local info = ChatAdditionalColors[typeName]
+                if type(info) == "table" and colorDiffers(info, color) then
+                    local ok = pcall(ChangeChatColor, typeName, color.r, color.g, color.b)
+                    if ok then
+                        stats.additionalColorsChanged = stats.additionalColorsChanged + 1
+                    else
+                        warn("chat_color_failed")
+                    end
+                end
+            end
+        end
+    end
+
+    stats.anyColors =
+        (stats.colorsChanged + stats.channelColorsChanged + stats.additionalColorsChanged) > 0
+    stats.any = stats.channelOrderChanged or stats.anyColors
+    return stats
 end
 
 -- Captures the previous layout for rollback of replace modes. Protected tabs
@@ -248,6 +481,7 @@ function ns.BuildRollbackSnapshot(plan)
     local snapshot = {
         general = ns.CaptureFrameSpec(1),
         tabs = {},
+        chatSettings = ns.CaptureChatSettings(),
     }
     local current = ns.GetCurrentUserTabs()
     for _, entry in ipairs(current.deletable) do
@@ -459,6 +693,9 @@ function ns.RestoreBackup(snapshot)
             ns.SetFrameSpec(frame, tab, failures, name)
         end
 
+        if snapshot.chatSettings then
+            ns.ApplyChatSettings(snapshot.chatSettings)
+        end
         selectGeneral(general)
     end)
 
@@ -535,6 +772,10 @@ function ns.ApplyConfig(config, opts)
         originalSelected = ns.GetSelectedChatFrame()
     end
     local snapshot = plan.deleteRemovable and ns.BuildRollbackSnapshot(plan) or nil
+    -- Global chat text settings are character-wide, so even add-only modes
+    -- take a snapshot to undo them if applying fails midway.
+    local chatSettingsSnapshot = ns.CaptureChatSettings()
+    local chatSettingsStats
 
     local debugTrace
     local function errorHandler(message)
@@ -603,6 +844,11 @@ function ns.ApplyConfig(config, opts)
             error(string.format(L.ERR_VERIFY_TAB_COUNT_FMT, expected, actual))
         end
 
+        -- 4b) Restore character-wide chat text settings (channel order and
+        -- message/channel colours) for every apply mode. Legacy presets do not
+        -- carry these fields, so ApplyChatSettings leaves everything alone.
+        chatSettingsStats = ns.ApplyChatSettings(plan.config)
+
         -- 5) Replace modes end on General. Add modes preserve the previously
         -- selected chat tab (FCF_OpenNewWindow selected the newest tab).
         if plan.deleteRemovable then
@@ -623,6 +869,9 @@ function ns.ApplyConfig(config, opts)
             rollbackOk, rollbackErr = ns.RestoreBackup(snapshot)
         else
             rollbackOk, rollbackErr = ns.RollbackAddedTabs(createdIds, originalSelected)
+            if chatSettingsSnapshot then
+                ns.ApplyChatSettings(chatSettingsSnapshot)
+            end
         end
         return {
             ok = false,
@@ -660,6 +909,7 @@ function ns.ApplyConfig(config, opts)
         skippedExisting = listNames(plan.skippedExisting),
         selected = listNames(plan.selectedTabs),
         unavailable = unavailable,
+        chatSettings = chatSettingsStats,
     }
 end
 

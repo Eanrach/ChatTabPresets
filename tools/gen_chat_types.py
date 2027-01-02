@@ -7,7 +7,7 @@ fully offline: running the tests never needs the UI source clone or network.
 Usage (only needed when refreshing against a new live build):
 
     python tools/gen_chat_types.py
-    python tools/gen_chat_types.py --source D:/DSH_workspace/addon-research/wow-ui-source
+    python tools/gen_chat_types.py --source D:/DSH_workspaces/魔兽世界/addon-research/wow-ui-source
 
 The two live files executed are the same ones the client loads for chat types:
 

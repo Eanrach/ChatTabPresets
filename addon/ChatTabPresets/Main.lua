@@ -46,10 +46,32 @@ function ns.BuildEffectsText(plan)
     if keptNames ~= "" then
         keptLine = "\n" .. string.format(L.ASK_KEPT_LINE_FMT, keptNames)
     end
+    local globalLines = {}
+    local changes = plan.globalChanges
+    if type(changes) == "table" then
+        if changes.channelOrder then
+            globalLines[#globalLines + 1] = L.APPLY_GLOBAL_ORDER
+        end
+        local colorCount = (changes.colors or 0) + (changes.channelColors or 0) + (changes.additionalColors or 0)
+        if colorCount > 0 then
+            globalLines[#globalLines + 1] = string.format(L.APPLY_GLOBAL_COLORS_FMT, colorCount)
+        end
+    end
+
+    local function insertGlobalLines(text)
+        if #globalLines == 0 then
+            return text
+        end
+        local lastNewline = text:match(".*()\n")
+        if lastNewline and text:sub(lastNewline + 1) == L.PLAN_DO_NOT_CLOSE then
+            return text:sub(1, lastNewline) .. table.concat(globalLines, "\n") .. "\n" .. L.PLAN_DO_NOT_CLOSE
+        end
+        return text .. "\n" .. table.concat(globalLines, "\n")
+    end
 
     if mode == "replace_all" then
         local text = string.format(L.APPLY_CONFIRM_BODY, #(plan.deletable or {}), #(plan.tabs or {}), keptLine)
-        return (text:gsub("^%s+", ""))
+        return insertGlobalLines((text:gsub("^%s+", "")))
     elseif mode == "replace_selected" then
         local selectedNames = joinNames(plan.tabs)
         local text = string.format(
@@ -58,7 +80,7 @@ function ns.BuildEffectsText(plan)
             selectedNames,
             keptLine
         )
-        return (text:gsub("^%s+", ""))
+        return insertGlobalLines((text:gsub("^%s+", "")))
     end
 
     -- Add-only modes (add_all / add_selected).
@@ -77,6 +99,9 @@ function ns.BuildEffectsText(plan)
         )
     end
     lines[#lines + 1] = L.APPLY_ADD_UNTOUCHED
+    for _, line in ipairs(globalLines) do
+        lines[#lines + 1] = line
+    end
     lines[#lines + 1] = ""
     lines[#lines + 1] = L.PLAN_DO_NOT_CLOSE
     return table.concat(lines, "\n")
@@ -132,6 +157,22 @@ local function buildResultBody(result)
                 lines[#lines + 1] = string.format(L.RESULT_CREATED_FMT, #result.created, joinNames(result.created))
             else
                 lines[#lines + 1] = L.RESULT_CREATED_NONE
+            end
+        end
+
+        local chatSettings = result.chatSettings
+        if type(chatSettings) == "table" then
+            if chatSettings.channelOrderChanged then
+                lines[#lines + 1] = L.RESULT_GLOBAL_ORDER
+            end
+            local colorCount = (chatSettings.colorsChanged or 0)
+                + (chatSettings.channelColorsChanged or 0)
+                + (chatSettings.additionalColorsChanged or 0)
+            if colorCount > 0 then
+                lines[#lines + 1] = string.format(L.RESULT_GLOBAL_COLORS_FMT, colorCount)
+            end
+            if type(chatSettings.warnings) == "table" and #chatSettings.warnings > 0 then
+                lines[#lines + 1] = L.RESULT_GLOBAL_WARNINGS
             end
         end
 
@@ -359,7 +400,8 @@ function ns.ConfirmDraftApply(draft, mode, selectedKey, opts)
         end
         return nil
     end
-    if ns.IsAddMode(mode) and #(plan.tabs or {}) == 0 then
+    if ns.IsAddMode(mode) and #(plan.tabs or {}) == 0
+        and not (plan.globalChanges and plan.globalChanges.any) then
         if ns.UI then
             ns.UI:ShowMessage(L.NO_ADDITIONS_TITLE, L.NO_ADDITIONS_BODY)
         end

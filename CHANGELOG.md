@@ -1,5 +1,61 @@
 # Changelog
 
+## 1.3.0 — 2027-01-02
+
+Global channel order, per-tab channel order and chat text colors added to presets.
+
+### Added
+
+- **Global channel order**: captures the order returned by `GetChannelList()`
+  (the drag order in Chat Settings > Channels). Applying reorders the joined
+  channel slots with `C_ChatInfo.SwapChatChannelsByChannelIndex` and swaps the
+  matching `ChatTypeInfo["CHANNEL<n>"]` entries, matching the official
+  `ChatConfigChannelSettings_SwapChannelsByIndex` helper. Saved channels that
+  are not joined here are ignored; live channels absent from the preset keep
+  their relative order at the end.
+- **Per-tab channel order**: `GetWindowChannels` now walks `frame.channelList`
+  by numeric index instead of `pairs`, preserving the order in which channels
+  were added (and surviving holes left by a live `RemoveChannel`). Applying
+  already calls `AddChannel` in preset order, so the saved order is restored.
+- **Chat text colors**: captures `ChatTypeInfo` colors for message types
+  (`colors`), channel colors keyed by channel name (`channelColors`, resolving
+  the current `CHANNEL<n>` slot after reordering) and `ChatAdditionalColors`
+  such as `DISCORD_PLAYER_NAME` (`additionalColors`). Applying writes only
+  entries whose value differs via `ChangeChatColor(chatType, r, g, b)`.
+- The new fields live on the preset and are captured by both read buttons,
+  the onboarding extraction and the manual initial draft (when chat settings
+  are ready). All four apply modes restore them; colour and order differences
+  are included in login mismatch detection.
+- “Only add” can be confirmed when no new tabs are needed but global chat
+  settings still differ from the preset; the confirmation lists the settings
+  changes.
+- Colour components are validated (`0..1`), rounded to 4 decimals, and unknown
+  or invalid entries are dropped with warnings. Channel colors compare
+  case-insensitively by name.
+- Rollback snapshots now include global chat settings. Replace-mode rollback
+  and add-only failure rollback restore the previous channel order and colors.
+
+### Compatibility
+
+- Presets saved by v1.2.0 and earlier have none of the new fields. They remain
+  valid: login comparison ignores unmanaged settings and applying them does
+  not change channel order or text colors. Clicking either read button writes
+  the new fields into the draft; saving makes them part of the preset.
+- Login comparison checks only the colour entries stored in the preset, so a
+  character's extra message-type or channel colors do not cause a repeated
+  mismatch after applying.
+- Window appearance (tab title color, background color, opacity, font, size,
+  docked/floating position, lock state), class-color name flags and combat-log
+  filter colors are still not stored.
+
+### Tests
+
+- Mock additions: `ChangeChatColor`, `ChatAdditionalColors` and
+  `C_ChatInfo.SwapChatChannelsByChannelIndex`.
+- New `100_addon_v13_chat_settings_spec.lua` (9 tests) covers capture,
+  validation/comparison, replace-all and add-only restoration, legacy presets,
+  login comparison and rollback. Full suite: **366 passed / 0 failed**.
+
 ## 1.2.0 — 2026-12-20
 
 Login detection and version-free interface requested after v1.1.1.

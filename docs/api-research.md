@@ -1,6 +1,6 @@
 # ChatTabPresets — WoW 12.1.7 聊天标签 API 核查报告
 
-- **核查对象**：`D:\DSH_workspace\addon-research\wow-ui-source`，commit `1b7e710`，`12.1.7 (71586)`，`2026-12-18`，`Interface 120107`（live 分支）。
+- **核查对象**：`D:\DSH_workspaces\魔兽世界\addon-research\wow-ui-source`，commit `1b7e710`，`12.1.7 (71586)`，`2026-12-18`，`Interface 120107`（live 分支）。
 - **方法**：只读源码（`read`/`grep`/PowerShell 读取）。没有联网查旧教程，没有实机运行。
 - **路径约定**：下文所有源码路径均**相对于上述源码根目录**。
 - **检出范围限制（重要）**：这个克隆只有 `Interface/AddOns`，**没有** FrameXML 基础模板定义、C API 实现、API 文档、`chat-cache` 文件格式。因此：
@@ -879,3 +879,36 @@ end
 ---
 
 **一句话总结**：现有算法的主干（索引保护、`FCF_Close`、mixin 组/频道 API、`FCF_OpenNewWindow(name, true)`、最后选回综合页）与 12.1.7 源码相符，**没有需要推翻的大方向**；但必须补上 `SetChatWindowShown(false)` / minimized 清理、容量预检、备份回滚、已加入频道校验，并**替换掉两个不可靠的就绪判断**（空消息组、active 计数为 0），否则最可能的事故是「登录慢加载/空配置把综合页清空并删光用户标签」。
+
+---
+
+## 14. v1.3 追加核查：频道排序、文字颜色与勾选项
+
+用户要求预设同时保存“频道排序、颜色设置、勾选的选择”。对 12.1.7 源码（commit `1b7e710`）只读核对结果如下。
+
+### 14.1 勾选项对应关系
+
+- 聊天设置“玩家消息”勾选项：`ChatConfigFrame.lua:16-121` 的 `CHAT_CONFIG_CHAT_LEFT`，`checked` 调用 `IsListeningForMessageType(type)`；后者（`:1454-1462`）遍历当前帧的 `messageTypeList`。本插件按标签保存 `frame.messageTypeList` 中的消息组（读取时优先 `GetChatWindowMessages`），等价于这些勾选状态。
+- “其他”消息类型勾选项：`ChatConfigFrame.lua:183-316` 的 `CHAT_CONFIG_OTHER_COMBAT` / `_PVP` / `_SYSTEM` / `_CREATURE_LEFT`，同样对应 `messageTypeList` 中的消息组。
+- “频道”勾选项：`ChatConfigFrame.lua:1707-1747` 的 `CreateChatChannelList`，`checked = IsChannelNameChecked(frame.channelList, channel)`，`func` 调用 `frame:SetChannelEnabled(name, checked)`。本插件保存的 `channels` 即 `frame.channelList` 的基础频道名，因此勾选选择已经覆盖。
+- `frame.channelList` 由 `ChatFrame.lua:61-67` 的 `RegisterForChannels` 成对填充；`AddChannel`（`:149-169`）按调用顺序追加；`RemoveChannel`（`:179-190`）把中间项置 `nil`，会留下空洞。读取必须按数字下标顺序遍历，不能依赖 `pairs`。
+
+### 14.2 全局频道顺序
+
+- 聊天设置“频道”页的显示与拖动排序基于 `GetChannelList()` 返回的 `(channelID, name, disabled)` 三元组（`CreateChatChannelList`，`ChatConfigFrame.lua:1707-1747`）；`channelID` 同时用作 `CHANNEL<channelID>` 颜色槽位。
+- 拖动交换由 `ChatConfigChannelSettings_SwapChannelsByIndex`（`ChatConfigFrame.lua:2280-2288`）实现：先交换 `ChatTypeInfo["CHANNEL"..a]` 与 `ChatTypeInfo["CHANNEL"..b]`，再调用 `C_ChatInfo.SwapChatChannelsByChannelIndex(a, b)`，随后刷新复选框。`MoveChannelUp/Down`（`:2291-2305`）复用同一函数。
+- 因此本插件采用同一顺序：`SwapChatChannelsByChannelIndex` 成功后同步交换 `ChatTypeInfo` 条目。本检出中无法看到 C 侧函数实现；它是否返回 `false`、是否同步更新 `GetChannelList`、是否落盘，均需实机确认。本插件对返回 `false` 或抛错中止重排并记录警告。
+
+### 14.3 聊天文字颜色
+
+- 消息类型与频道色块点击后由色块打开 `ColorPickerFrame`；确认回调调用 `ChangeChatColor(type, r, g, b)`（`ChatConfigFrame.lua:1511-1544`），频道色块的 `type` 为 `CHANNEL<channelID>`（`:1738`）。附加颜色色块（`DISCORD_PLAYER_NAME`）同样调用 `ChangeChatColor`（`:1535-1538`），由事件处理写入 `ChatAdditionalColors`（`ChatFrameOverrides.lua:144-170`）。
+- `ChangeChatColor` / `SetChatColorNameByClass` 本身是 C 全局函数（UI 源码中没有 Lua 实现）。事件 `UPDATE_CHAT_COLOR` 把 `ChatTypeInfo[type].r/g/b` 更新为广播值，`WHISPER` 同步 `REPLY`（`ChatFrameOverrides.lua:145-171`）；`UPDATE_CHAT_COLOR_NAME_BY_CLASS` 更新 `colorNameByClass`（`:172-183`）。
+- `ChatTypeInfo` 与 `ChatAdditionalColors` 的初始占位色在 `Blizzard_ChatFrameBase/Shared/ChatTypeInfoColors.lua:1-22` 定义；实际颜色在聊天设置加载后由 C 侧填充。
+- 官方 UI 的 `GetChatWindowInfo` 系列（`FloatingChatFrame.lua:466-500`）返回的是窗口背景 `r,g,b,a`、字号、锁定、docked、uninteractable，与聊天文字颜色是两套设置；标签标题颜色在 12.1.7 UI 源码中未找到独立接口（未找到 `FCF_SetTabColor` 等）。
+
+### 14.4 本版取舍与未覆盖
+
+- 预设新增字段：`channelOrder`、`channelColors`（按频道名）、`colors`、`additionalColors`。由于它们属于角色级聊天设置，不按标签页拆分，四种应用模式都会恢复。
+- 颜色捕获覆盖 `ChatTypeInfo` 中所有带数值 `r/g/b` 的非 `CHANNEL<n>` 条目和 `ChatAdditionalColors`；`CHANNEL<n>` 条目只对应当前 `GetChannelList` 可见频道，按频道名保存。应用时按当前槽位解析，频道重排后仍能落到正确频道。
+- 不保存窗口背景色/透明度/字体/锁定/位置、`colorNameByClass` 开关、战斗记录筛选器颜色。`ChatConfigFrame.lua` 的战斗记录颜色在 `CHATCONFIG_SELECTED_FILTER.colors` 中，属于另一套筛选器配置，未纳入本次范围。
+- 待实机确认：`ChangeChatColor` 的可用类型范围与调用后的同步/落盘时机；`SwapChatChannelsByChannelIndex` 对禁用/区域频道的行为；重载后 `frame.channelList` 的实际顺序是否保持；颜色 4 位小数舍入与 SavedVariables 序列化后的相等性；登录比较在真实登录时序下是否稳定。

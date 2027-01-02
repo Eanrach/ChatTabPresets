@@ -2,19 +2,20 @@
 
 离线、无头（headless）的自动化测试：**真实 Lua 5.1** 加载真实插件源码，在模拟的
 WoW 12.1.7 (Interface 120107) 聊天 API 上运行；不需要 WoW 客户端、不需要网络。
-测试断言的是**实际聊天窗口状态**（窗口配置、`messageTypeList`、`channelList`、
+测试断言的是**实际聊天窗口状态**（窗口配置、`messageTypeList`、`channelList` 及顺序、
+`GetChannelList` 全局频道顺序、`ChatTypeInfo` / `ChatAdditionalColors` 文字颜色、
 tab 名称、dock 顺序、字体、选中状态、DB），不只是提示文案。
 
-当前基线（v1.2.0）：**357 passed / 0 failed**（mock 自检 77 + 插件行为 280；v1.1.1 的 `98_addon_v111_fixes_spec.lua` 26 项，v1.2.0 新增 `99_addon_v12_login_flow_spec.lua` 24 项）。
+当前基线（v1.3.0）：**366 passed / 0 failed**（mock 自检 77 + 插件行为 289；v1.1.1 的 `98_addon_v111_fixes_spec.lua` 26 项，v1.2.0 新增 `99_addon_v12_login_flow_spec.lua` 24 项，v1.3.0 新增 `100_addon_v13_chat_settings_spec.lua` 9 项）。
 
 ---
 
 ## 1. 快速开始
 
-在仓库根目录（`D:\DSH_workspace\ChatTabPresets`）运行：
+在仓库根目录（`D:\DSH_workspaces\魔兽世界\ChatTabPresets`）运行：
 
 ```powershell
-python tests/run_tests.py                 # 全部 357 个用例
+python tests/run_tests.py                 # 全部 366 个用例
 python tests/run_tests.py -v              # 同时打印每个通过的用例名
 python tests/run_tests.py -k "Scenario"   # 子串过滤（不区分大小写，匹配 "suite :: test"）
 python tests/run_tests.py --area mock     # 只跑模拟器自检（不依赖 addon/）
@@ -302,7 +303,8 @@ assertMatches(Lua pattern)/assertTextContains(纯文本)/assertNotMatches/assert
   `ns.DEFAULT_RESERVED_WINDOWS=3` 兜底在 C_ChatInfo 返回 0/nil/缺失时生效（`80_*`）。
 - `GetChatWindowChannels` 正常返回 `(name, localID)` 对；`zoneChannelList` 对未加入频道为 0。
   测试“城市后缀显示名”时用 `env.GetChatWindowChannels` 覆盖来模拟 C getter 返回 `"Trade - TestRealm"`。
-- `ChatTypeInfo` 的颜色/`id` 是近似值（live 由客户端填充）；`ChatTypeGroup` 来自 live 源码生成。
+- `ChatTypeInfo` 的颜色/`id` 是近似值（live 由客户端填充）；`ChatTypeGroup` 来自 live 源码生成。`ChatAdditionalColors` 含 `DISCORD_PLAYER_NAME`。
+- `ChangeChatColor(type,r,g,b)` 会原位更新 `ChatTypeInfo`/`ChatAdditionalColors` 并模拟 `WHISPER` 同步 `REPLY`；`C_ChatInfo.SwapChatChannelsByChannelIndex(a,b)` 交换 `GetChannelList` 中两个槽位的频道名/禁用标记（槽位 `id` 不变），与官方 `ChatConfigChannelSettings_SwapChannelsByIndex` 的调用方式对应。未模拟 `UPDATE_CHAT_COLOR` 事件延迟或失败。
 - 未模拟：临时窗口（id > MaxChatWindows）、完整 `FCF_OnUpdate`/Tab 布局/Edit Mode/Settings、
   secret values、真实网络/区域/社区频道、SavedVariables 文件序列化（用深拷贝模拟重载）。
 
@@ -372,6 +374,16 @@ assertMatches(Lua pattern)/assertTextContains(纯文本)/assertNotMatches/assert
 | “不应用”持久选择：记录 `autoApplyChoice="do_not_apply"`、`autoApplyDeclined=true`、`autoApplyChoiceAt`，布局与 DB 预设不变，聊天确认；下次登录无任何弹窗，仅登录使用提示 + 不一致聊天提醒；关闭弹窗也算不应用；布局继续变化仍不弹；手动应用后布局匹配只剩通用登录提示，且 `autoApplyDeclined` 不被清除；按 GUID 隔离（Tester 拒绝不妨碍 Alt 收提示，Alt 应用只写 Alt 状态） | `99`（6） |
 | 旧数据与迁移：布局已匹配且无 prompted/applied 状态不提示；旧版 `prompted=true`/`appliedRevision` 不再阻止检测，会提示；旧 `autoApplyChoice="apply"` 无 declined 时仍提示；旧版空 `tabs` 且无 `lastSavedByVersion` + 当前有可删除自建页 → 不弹一键应用，仅聊天警告；重新读取并保存后写入标记、恢复普通比较/提示；v1.2+ 标记过的故意零标签预设可正常提示（预览删除现有页）；已拒绝角色遇到非法保存预设时只发聊天错误不弹窗 | `99`（6） |
 
+### v1.3（频道顺序 / 聊天文字颜色）新增覆盖
+
+| 需求/场景 | 主要用例文件 |
+|---|---|
+| 采集：`ExtractCurrentLayout` 读取 `channelOrder`（`GetChannelList` 顺序）、`channelColors`（按频道名的 `CHANNEL<n>` 颜色）、`colors`（消息类型）、`additionalColors`；原综合页与自建页各自保持 `frame.channelList` 顺序；`channelList` 出现空洞仍按数字下标读剩余项 | `100`（2） |
+| 校验/比较：旧预设新字段为 `nil`；`channelOrder` 去空白、去重、保序；颜色四舍五入与越界/未知类型/混入 `CHANNEL<n>` 的丢弃警告；`channelColors` 键去空白；`ConfigsHaveSameContent` 严格比较新字段（频道颜色键不区分大小写）；`SaveConfigIfChanged` 把旧预设新增字段视为变更并升版 | `100`（2） |
+| 应用：replace_all 恢复全局频道顺序（交换槽位与 `ChatTypeInfo`）、频道颜色、消息类型颜色、附加颜色，保留预设未保存的条目；预览列出全局变更；add_all 在无新标签可加时仅应用设置，跳过当前不存在的预设频道、当前多出的频道保持相对顺序排在末尾，并保持现有同名标签不变；设置不同的仅新增确认框/结果框出现 `APPLY_GLOBAL_*` / `RESULT_GLOBAL_*` 文案 | `100`（2） |
+| 兼容与比较：旧预设应用不改频道顺序与颜色，预览不出现全局设置行；登录比较对未管理字段用当前值占位；登录比较只检查预设保存的颜色键，当前多出的颜色不造成不一致 | `100`（2） |
+| 回滚：`BuildRollbackSnapshot` 包含 `chatSettings`；`ApplyChatSettings` 后调用 `RestoreBackup(snapshot)` 恢复频道顺序、`CHANNEL1` 颜色、`SAY` 颜色与附加颜色，未改动的颜色保持原值 | `100`（1） |
+
 ### 已知限制（测试没有断言/模拟不到的部分）
 
 - **没有真实 WoW 客户端**：12.1.7 的 C API 返回值细节、secret values、secure/protected 帧、
@@ -415,6 +427,11 @@ assertMatches(Lua pattern)/assertTextContains(纯文本)/assertNotMatches/assert
   - “一键应用”在真实客户端会走既有 `replace_all` 引擎/回滚路径；本版只新增登录入口与选择状态，应用本身仍依赖 v1.0–v1.1.1 的测试覆盖及实机验收。
   - 选择“不应用”是永久记录（无 UI 重新开启）；仅 `/ctp` 手动编辑/保存/应用可用。测试没有模拟删除 SavedVariables 或跨版本降级后重新选择。
   - `lastSavedByVersion` 是 v1.2 起新加的迁移标记；旧数据库没有该字段时，对“空 tabs + 当前有用户页”的保护性跳过是保守启发式，之后由重新保存解除。真实旧数据仅在本机读到 rev4 空 tabs，未实机登录点击。
+- **v1.3 补充限制**：
+  - `GetChannelList`/`SwapChatChannelsByChannelIndex`/`ChangeChatColor` 为 mock 模型：未模拟真实 C 侧事件（`UPDATE_CHAT_COLOR`）异步时序、接口返回失败或受保护状态；`SwapChatChannelsByChannelIndex` 在 mock 中交换槽位名称并保留槽位 `id`，真实客户端需实机核对。
+  - `channelOrder` 仅在当前 `GetChannelList` 可见频道上重排；跨角色/跨阵营的频道可见性、城市/区域频道推导、禁用频道拖拽在 mock 中只做了存在/禁用标记的近似。
+  - 未模拟 `ChatAdditionalColors` 之外未来新增的附加颜色；未测试 `ChatTypeInfo` 之外的 `colorNameByClass` 等开关（不属于本次保存范围）。
+  - SavedVariables 用深拷贝模拟：颜色按 4 位小数规范化后的跨会话持久化、`chat-cache.txt` 实际写入顺序未在真实客户端验证。
 
 
 ### 测试期间发现并已修复的产品问题
@@ -452,7 +469,7 @@ assertMatches(Lua pattern)/assertTextContains(纯文本)/assertNotMatches/assert
 ```powershell
 python tools/gen_chat_types.py
 # 或指定源码目录
-python tools/gen_chat_types.py --source D:/DSH_workspace/addon-research/wow-ui-source
+python tools/gen_chat_types.py --source D:/DSH_workspaces/魔兽世界/addon-research/wow-ui-source
 ```
 
 脚本用同一个 `lupa.lua51` 执行 live 的

@@ -6,7 +6,7 @@ local addonName, ns = ...
 _G.ChatTabPresets = ns
 
 ns.ADDON_NAME = addonName or "ChatTabPresets"
-ns.VERSION = "1.2.0"
+ns.VERSION = "1.3.0"
 ns.SCHEMA_VERSION = 1
 ns.MAX_TAB_NAME_BYTES = 32
 -- 12.1.7 mainline reserves General, Combat Log and the Voice/TTS window (3),
@@ -469,7 +469,17 @@ function ns.GetWindowChannels(id)
     local result = {}
     local frame = ns.GetChatFrameByID(id)
     if frame and type(frame.channelList) == "table" then
-        for _, value in pairs(frame.channelList) do
+        -- The list is appended by AddChannel and may contain holes after a
+        -- live RemoveChannel, so walk numeric indices in order instead of
+        -- using pairs (which does not preserve the per-tab channel order).
+        local maxIndex = 0
+        for key in pairs(frame.channelList) do
+            if type(key) == "number" and key > maxIndex then
+                maxIndex = key
+            end
+        end
+        for index = 1, maxIndex do
+            local value = frame.channelList[index]
             if type(value) == "string" and value ~= "" then
                 result[#result + 1] = value
             end
@@ -540,6 +550,141 @@ function ns.GetChannelListEntries()
         end
     end
     return entries
+end
+
+-- Same joined channels as GetChannelListEntries, ordered by their channel
+-- index (the CHANNEL<n> slot used by ChatTypeInfo and the official channel
+-- list). Entries without numeric ids keep GetChannelList's order.
+function ns.GetOrderedChannelEntries()
+    local entries = ns.GetChannelListEntries()
+    local allNumeric = #entries > 0
+    for _, entry in ipairs(entries) do
+        if type(entry.id) ~= "number" then
+            allNumeric = false
+            break
+        end
+    end
+    if allNumeric then
+        table.sort(entries, function(a, b)
+            return a.id < b.id
+        end)
+    end
+    return entries
+end
+
+-- Names of the channels joined on this character, in the global channel-list
+-- order the player sees in Chat Settings > Channels.
+function ns.GetChannelOrder()
+    local names = {}
+    for _, entry in ipairs(ns.GetOrderedChannelEntries()) do
+        names[#names + 1] = entry.name
+    end
+    return names
+end
+
+-- Returns the order the channel list would have after applying savedOrder to
+-- currentOrder: listed channels first (in saved order), then any channels
+-- joined on this character but absent from the preset, in their current order.
+-- Matching is case-insensitive and returns the current canonical names.
+function ns.ResolveChannelOrder(currentOrder, savedOrder)
+    local current = type(currentOrder) == "table" and currentOrder or {}
+    local saved = type(savedOrder) == "table" and savedOrder or {}
+    local actualByLower = {}
+    for _, name in ipairs(current) do
+        local lower = ns.Lower(ns.Trim(name))
+        if lower ~= "" then
+            actualByLower[lower] = name
+        end
+    end
+    local result, placed = {}, {}
+    for _, name in ipairs(saved) do
+        local lower = ns.Lower(ns.Trim(name))
+        local actual = actualByLower[lower]
+        if actual and not placed[lower] then
+            placed[lower] = true
+            result[#result + 1] = actual
+        end
+    end
+    for _, name in ipairs(current) do
+        local lower = ns.Lower(ns.Trim(name))
+        if lower ~= "" and not placed[lower] then
+            placed[lower] = true
+            result[#result + 1] = name
+        end
+    end
+    return result
+end
+
+-- Captures character-wide chat text settings that live outside a single tab:
+-- the global channel order and the text colours of message types and channels.
+-- Preset-specific fields are added by callers; this only reads current state.
+function ns.CaptureChatSettings()
+    local settings = {
+        channelOrder = ns.GetChannelOrder(),
+        colors = {},
+        channelColors = {},
+        additionalColors = {},
+    }
+
+    -- Channel colours are indexed by CHANNEL<n> but reorder together with the
+    -- channel slots, so store them by channel name and resolve the slot on apply.
+    local channelNameByIndex = {}
+    for _, entry in ipairs(ns.GetOrderedChannelEntries()) do
+        if type(entry.id) == "number" then
+            channelNameByIndex[entry.id] = entry.name
+        end
+    end
+
+    local function copyColor(info)
+        if type(info) ~= "table" then
+            return nil
+        end
+        local r, g, b = info.r, info.g, info.b
+        if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then
+            return nil
+        end
+        if r ~= r or g ~= g or b ~= b then
+            return nil
+        end
+        local function clamp(value)
+            if value < 0 then return 0 end
+            if value > 1 then return 1 end
+            return math.floor(value * 10000 + 0.5) / 10000
+        end
+        return { r = clamp(r), g = clamp(g), b = clamp(b) }
+    end
+
+    if type(ChatTypeInfo) == "table" then
+        for typeName, info in pairs(ChatTypeInfo) do
+            if type(typeName) == "string" then
+                local color = copyColor(info)
+                if color then
+                    local channelIndex = tonumber(typeName:match("^CHANNEL(%d+)$"))
+                    if channelIndex then
+                        local channelName = channelNameByIndex[channelIndex]
+                        if channelName then
+                            settings.channelColors[channelName] = color
+                        end
+                    else
+                        settings.colors[typeName] = color
+                    end
+                end
+            end
+        end
+    end
+
+    if type(ChatAdditionalColors) == "table" then
+        for typeName, info in pairs(ChatAdditionalColors) do
+            if type(typeName) == "string" then
+                local color = copyColor(info)
+                if color then
+                    settings.additionalColors[typeName] = color
+                end
+            end
+        end
+    end
+
+    return settings
 end
 
 function ns.ResolveChannelName(channelName)
@@ -714,18 +859,27 @@ end
 -- tab so the user does not have to rebuild what already works.
 function ns.CreateInitialDraft()
     local general
-    if ns.IsChatReady() then
+    local ready = ns.IsChatReady()
+    if ready then
         general = ns.CaptureFrameSpec(1)
     end
     if not general or (#general.messages == 0 and #general.channels == 0) then
         general = ns.GetDefaultGeneralSpec()
     end
-    return {
+    local draft = {
         revision = 0,
         updatedAt = 0,
         general = general,
         tabs = {},
     }
+    if ns.IsChatReadyForMutation() then
+        local settings = ns.CaptureChatSettings()
+        draft.channelOrder = settings.channelOrder
+        draft.colors = settings.colors
+        draft.channelColors = settings.channelColors
+        draft.additionalColors = settings.additionalColors
+    end
+    return draft
 end
 
 -- Reads the current layout into a draft. General becomes the preset General;
@@ -774,6 +928,11 @@ function ns.ExtractCurrentLayout()
         general = general,
         tabs = tabs,
     }
+    local settings = ns.CaptureChatSettings()
+    draft.channelOrder = settings.channelOrder
+    draft.colors = settings.colors
+    draft.channelColors = settings.channelColors
+    draft.additionalColors = settings.additionalColors
     return draft, { skipped = skipped, protectedCount = #skipped }
 end
 
@@ -934,6 +1093,13 @@ function ns.MergeAllCurrentTabs(draft)
     end
     result.skippedProtectedCount = #result.skippedProtected + builtinCount
     result.targetKey = firstUpdatedKey or firstAddedKey or "general"
+    -- Reading a tab also refreshes the character-wide chat text settings:
+    -- global channel order and message/channel colours.
+    local settings = ns.CaptureChatSettings()
+    draft.channelOrder = settings.channelOrder
+    draft.colors = settings.colors
+    draft.channelColors = settings.channelColors
+    draft.additionalColors = settings.additionalColors
     return result
 end
 
@@ -966,6 +1132,11 @@ function ns.MergeSelectedCurrentTab(draft)
             messages = ns.DeepCopy(spec.messages),
             channels = ns.DeepCopy(spec.channels),
         }
+        local settings = ns.CaptureChatSettings()
+        draft.channelOrder = settings.channelOrder
+        draft.colors = settings.colors
+        draft.channelColors = settings.channelColors
+        draft.additionalColors = settings.additionalColors
         return {
             kind = "selected",
             targetKey = "general",
@@ -1031,6 +1202,11 @@ function ns.MergeSelectedCurrentTab(draft)
         result.targetKey = #draft.tabs
         result.added[#result.added + 1] = name
     end
+    local settings = ns.CaptureChatSettings()
+    draft.channelOrder = settings.channelOrder
+    draft.colors = settings.colors
+    draft.channelColors = settings.channelColors
+    draft.additionalColors = settings.additionalColors
     return result
 end
 
@@ -1075,6 +1251,98 @@ local function normalizeChannels(list)
     return result
 end
 
+local function normalizeChannelOrder(list, warnings, label)
+    local result, seen = {}, {}
+    if type(list) ~= "table" then
+        return result
+    end
+    for _, channel in ipairs(list) do
+        if type(channel) == "string" then
+            local name = ns.Trim(channel)
+            local key = ns.Lower(name)
+            if name ~= "" and not seen[key] then
+                seen[key] = true
+                result[#result + 1] = name
+            end
+        elseif warnings then
+            warnings[#warnings + 1] = string.format("%s: invalid channel order entry (ignored)", label)
+        end
+    end
+    return result
+end
+
+local function normalizeColor(value)
+    if type(value) ~= "table" then
+        return nil
+    end
+    local r, g, b = value.r, value.g, value.b
+    local function component(x)
+        return type(x) == "number" and x == x and x >= -0.000001 and x <= 1.000001
+    end
+    if not (component(r) and component(g) and component(b)) then
+        return nil
+    end
+    local function clamp(x)
+        if x < 0 then return 0 end
+        if x > 1 then return 1 end
+        return math.floor(x * 10000 + 0.5) / 10000
+    end
+    return { r = clamp(r), g = clamp(g), b = clamp(b) }
+end
+
+-- known: optional whitelist table (e.g. ChatTypeInfo). When present, keys not
+-- in it are dropped. forbidChannelIndex is used for the plain message-type
+-- map, because CHANNEL<n> colours are stored by channel name in channelColors.
+local function normalizeColorTable(value, known, forbidChannelIndex, warnings, label)
+    local result = {}
+    if type(value) ~= "table" then
+        return result
+    end
+    for rawKey, rawColor in pairs(value) do
+        local keep = false
+        if type(rawKey) == "string" then
+            local key = ns.Trim(rawKey)
+            local color = normalizeColor(rawColor)
+            if key ~= "" and color and not (forbidChannelIndex and key:match("^CHANNEL%d+$")) then
+                if type(known) ~= "table" or type(known[key]) == "table" then
+                    keep = true
+                    result[key] = color
+                end
+            end
+        end
+        if not keep and warnings then
+            warnings[#warnings + 1] = string.format("%s: invalid colour entry '%s' (ignored)", label, tostring(rawKey))
+        end
+    end
+    return result
+end
+
+local function normalizeOptionalChannelOrder(value, warnings, label)
+    if value == nil then
+        return nil
+    end
+    if type(value) ~= "table" then
+        if warnings then
+            warnings[#warnings + 1] = string.format("%s: invalid channel order (ignored)", label)
+        end
+        return nil
+    end
+    return normalizeChannelOrder(value, warnings, label)
+end
+
+local function normalizeOptionalColorTable(value, known, forbidChannelIndex, warnings, label)
+    if value == nil then
+        return nil
+    end
+    if type(value) ~= "table" then
+        if warnings then
+            warnings[#warnings + 1] = string.format("%s: invalid colour table (ignored)", label)
+        end
+        return nil
+    end
+    return normalizeColorTable(value, known, forbidChannelIndex, warnings, label)
+end
+
 function ns.NormalizeSpec(spec, warnings, label)
     local source = type(spec) == "table" and spec or {}
     return {
@@ -1101,6 +1369,18 @@ function ns.ValidateDraft(config)
         updatedAt = tonumber(config.updatedAt) or 0,
         general = ns.NormalizeSpec(config.general, warnings, "General"),
         tabs = {},
+        channelOrder = normalizeOptionalChannelOrder(config.channelOrder, warnings, "channelOrder"),
+        colors = normalizeOptionalColorTable(
+            config.colors, type(ChatTypeInfo) == "table" and ChatTypeInfo or nil, true, warnings, "colors"
+        ),
+        channelColors = normalizeOptionalColorTable(config.channelColors, nil, false, warnings, "channelColors"),
+        additionalColors = normalizeOptionalColorTable(
+            config.additionalColors,
+            type(ChatAdditionalColors) == "table" and ChatAdditionalColors or nil,
+            false,
+            warnings,
+            "additionalColors"
+        ),
     }
 
     local maxNew = ns.GetMaxNewTabs()
@@ -1242,6 +1522,68 @@ local function normalizedSpecsEqual(a, b)
         and arrayValuesEqual(na.channels, nb.channels)
 end
 
+local function colorValuesEqual(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then
+        return false
+    end
+    for _, key in ipairs({ "r", "g", "b" }) do
+        local left, right = a[key], b[key]
+        if type(left) ~= "number" or type(right) ~= "number"
+            or math.abs(left - right) > 0.000001 then
+            return false
+        end
+    end
+    return true
+end
+
+local function colorTablesEqual(a, b)
+    if a == nil or b == nil then
+        return a == nil and b == nil
+    end
+    local count = 0
+    for key, value in pairs(a) do
+        count = count + 1
+        if not colorValuesEqual(value, b[key]) then
+            return false
+        end
+    end
+    for _ in pairs(b) do
+        count = count - 1
+    end
+    return count == 0
+end
+
+local function colorTablesEqualCI(a, b)
+    if a == nil or b == nil then
+        return a == nil and b == nil
+    end
+    local function lowerKeys(t)
+        local out = {}
+        for key, value in pairs(t) do
+            if type(key) == "string" then
+                out[ns.Lower(key)] = value
+            end
+        end
+        return out
+    end
+    return colorTablesEqual(lowerKeys(a), lowerKeys(b))
+end
+
+local function namesEqualCI(a, b)
+    if a == nil or b == nil then
+        return a == nil and b == nil
+    end
+    if #a ~= #b then
+        return false
+    end
+    for i = 1, #a do
+        if ns.Lower(a[i]) ~= ns.Lower(b[i]) then
+            return false
+        end
+    end
+    return true
+end
+
 -- Compares preset content only: revision/updatedAt are ignored, and both
 -- sides are normalised first (trimmed names, deduplicated groups/channels,
 -- unsupported groups removed). Returns false if either side is invalid.
@@ -1252,6 +1594,18 @@ function ns.ConfigsHaveSameContent(a, b)
         return false
     end
     if not normalizedSpecsEqual(na.general, nb.general) then
+        return false
+    end
+    if not namesEqualCI(na.channelOrder, nb.channelOrder) then
+        return false
+    end
+    if not colorTablesEqual(na.colors, nb.colors) then
+        return false
+    end
+    if not colorTablesEqualCI(na.channelColors, nb.channelColors) then
+        return false
+    end
+    if not colorTablesEqual(na.additionalColors, nb.additionalColors) then
         return false
     end
     if #na.tabs ~= #nb.tabs then
@@ -1330,7 +1684,80 @@ function ns.ProjectConfigToAvailableChannels(config)
     for i, tab in ipairs(normalized.tabs) do
         normalized.tabs[i] = projectSpec(tab)
     end
+    -- Channel order and channel colours use list membership, not the
+    -- enabled/disabled state: disabled channels still occupy a slot and can
+    -- be reordered or coloured.
+    local function isListed(name)
+        local lower = ns.Lower(ns.Trim(name))
+        if lower == "" then
+            return false
+        end
+        local entries = ns.GetChannelListEntries()
+        local foundAny = #entries > 0
+        for _, entry in ipairs(entries) do
+            if ns.Lower(ns.Trim(entry.name)) == lower then
+                return true
+            end
+        end
+        if type(GetChannelName) == "function" then
+            local ok, id = pcall(GetChannelName, name)
+            if ok and type(id) == "number" then
+                return id > 0
+            end
+        end
+        if not foundAny and type(GetChannelList) ~= "function" then
+            -- No channel API data at all: keep the entry rather than dropping it.
+            return true
+        end
+        return false
+    end
+    if normalized.channelOrder ~= nil then
+        local filtered = {}
+        for _, name in ipairs(normalized.channelOrder) do
+            if isListed(name) then
+                filtered[#filtered + 1] = name
+            end
+        end
+        normalized.channelOrder = filtered
+    end
+    if normalized.channelColors ~= nil then
+        local filtered = {}
+        for name, color in pairs(normalized.channelColors) do
+            if isListed(name) then
+                filtered[name] = color
+            end
+        end
+        normalized.channelColors = filtered
+    end
     return normalized
+end
+
+-- Restricts each colour map on the current side to the keys present in the
+-- saved preset. Applying a preset only changes the entries it stores, so
+-- unlisted message types/channels must not count as a login mismatch.
+local function filterColorMapByKeys(current, saved, caseInsensitive)
+    if type(current) ~= "table" then
+        return current
+    end
+    if type(saved) ~= "table" then
+        return current
+    end
+    local wanted = {}
+    for key in pairs(saved) do
+        if type(key) == "string" then
+            wanted[caseInsensitive and ns.Lower(key) or key] = true
+        end
+    end
+    local out = {}
+    for key, value in pairs(current) do
+        if type(key) == "string" then
+            local lookup = caseInsensitive and ns.Lower(key) or key
+            if wanted[lookup] then
+                out[key] = value
+            end
+        end
+    end
+    return out
 end
 
 -- Compares the character's current live layout with the saved preset, ignoring
@@ -1357,6 +1784,41 @@ function ns.CurrentLayoutMatchesSaved(config)
     local currentProjected = ns.ProjectConfigToAvailableChannels(current)
     if not savedProjected or not currentProjected then
         return false, "unavailable"
+    end
+    -- Legacy presets without the newer global chat settings treat those
+    -- settings as unmanaged. Newer presets compare the exact result applying
+    -- would produce: saved order first, then extra live channels; only colour
+    -- entries stored in the preset are compared.
+    if savedProjected.channelOrder == nil then
+        savedProjected.channelOrder = ns.DeepCopy(currentProjected.channelOrder)
+    else
+        savedProjected.channelOrder = ns.ResolveChannelOrder(
+            currentProjected.channelOrder or {},
+            savedProjected.channelOrder
+        )
+    end
+    if savedProjected.colors == nil then
+        savedProjected.colors = ns.DeepCopy(currentProjected.colors)
+    else
+        currentProjected.colors = filterColorMapByKeys(currentProjected.colors, savedProjected.colors, false)
+    end
+    if savedProjected.channelColors == nil then
+        savedProjected.channelColors = ns.DeepCopy(currentProjected.channelColors)
+    else
+        currentProjected.channelColors = filterColorMapByKeys(
+            currentProjected.channelColors,
+            savedProjected.channelColors,
+            true
+        )
+    end
+    if savedProjected.additionalColors == nil then
+        savedProjected.additionalColors = ns.DeepCopy(currentProjected.additionalColors)
+    else
+        currentProjected.additionalColors = filterColorMapByKeys(
+            currentProjected.additionalColors,
+            savedProjected.additionalColors,
+            false
+        )
     end
     if ns.ConfigsHaveSameContent(savedProjected, currentProjected) then
         return true, "same"
