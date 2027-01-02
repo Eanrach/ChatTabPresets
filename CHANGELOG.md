@@ -2,52 +2,68 @@
 
 ## 1.4.0 — 2027-01-02
 
-Channel order/color view in `/ctp` plus footer layout adjustments.
+Inline channel order/color editing in the existing channel column plus footer layout adjustments.
 
 ### Added
 
-- **Channel Order & Colors view** in the `/ctp` window. A new button at the
-  right end of the first footer row (where Close used to sit) switches the
-  right panel to a channel page laid out like the system Chat Settings >
-  Channels page:
-  - one row per channel with a checkbox for the currently selected preset
-    tab, the positional number and channel name, a text color swatch, and
-    Up/Down buttons;
-  - channels saved in the preset order are listed first, then live channels
-    not listed, then selected-but-missing channels; unavailable/not-joined
-    suffixes are shown;
+- **Inline channel editing in the existing “聊天频道” column** (the column
+  next to message types, inside the normal tab editor; no separate page or
+  extra button):
+  - channel rows are now frames with a checkbox for the currently selected
+    preset tab, the positional number and channel name, a text color swatch,
+    and a three-line drag grip at the right edge;
   - the checkbox edits the selected preset tab's `channels` list exactly like
-    the tab editor's channel column;
+    before; switching the left preset tab refreshes the checks;
   - swatch colors come from `channelColors` when saved, otherwise from the
     character's current `CHANNEL<n>` color. Clicking a swatch opens the game
     `ColorPickerFrame` and edits the draft only; cancel restores the previous
-    colors and dirty state. The first edit on a preset without channel colors
+    colors and dirty state. Floating-point drift below half an 8-bit color
+    step is ignored so opening/closing a swatch without a visible change does
+    not mark the draft dirty. The first edit on a preset without channel colors
     seeds `channelColors` with all current channel colors;
-  - Up/Down edits `draft.channelOrder` (the full displayed order) without
-    touching the live chat channel order; the first move on a legacy preset
-    initializes `channelOrder`;
-  - legacy presets without saved order/colors show live values and a notice;
-    merely viewing them does not mark those fields as managed;
-  - the button text toggles to “Back to Tabs” while the view is open, and the
-    left preset tab list remains visible and selectable.
-- Core helper `GetCurrentChannelColors()` and `GetChatTypeInfos()` used by the
-  view to read the live `ChatTypeInfo` proxy and channel colors.
+  - dragging a row (its label, blank area, or grip — not the checkbox or
+    swatch) shows a floating row preview that follows the cursor while the
+    dragged row dims as a placeholder. A frame `OnUpdate` driver uses only
+    the cursor's vertical delta from drag start (one row height per step,
+    half-row threshold) to compute the target index, so it does not depend on
+    absolute screen/frame coordinate scaling. The list and floating row update
+    live before release; releasing finalizes the order and the drag also stops
+    automatically if the mouse button is no longer down. If the final order
+    equals the order at drag start (a click, a drag that never crossed the
+    threshold, or a drag moved back to its starting position), the previous
+    `channelOrder` and dirty/transient-status state are restored so closing
+    does not falsely prompt about unsaved changes. Only the draft's
+    `channelOrder` changes — the live channel order is untouched until the
+    preset is applied. A legacy preset's `channelOrder` is written only when
+    the final order actually differs;
+  - the channel list starts with the preset's saved `channelOrder`, then live
+    joined channels not listed there, then selected-but-not-joined channels
+    (marked with the existing unavailable/not-joined suffixes);
+  - legacy presets without saved order/colors show current live values; merely
+    viewing them does not mark those fields as managed.
+- Core helpers `GetCurrentChannelColors()` and `GetChatTypeInfos()` to read
+  live channel colors through the `ChatTypeInfo` proxy table.
 
 ### Changed
 
 - The footer **Close** button moved from the first button row to the line
   below the four apply buttons, at the far right. The top-right window X is
   unchanged.
-- Footer status text width reduced to make room for the new button rows.
+- The message column was narrowed slightly (320 → 300 px) and the channel
+  column widened (260 → 280 px) to fit the inline swatch and drag grip.
+- Footer status text width reduced to make room for the Close row.
 
 ### Tests
 
-- New `105_addon_v14_channel_ui_spec.lua` (5 tests): footer/Close geometry,
-  channel view rows/colors/checks, tab membership + draft reordering without
-  changing live order, ColorPickerFrame apply/cancel, and legacy live fallback
-  plus first-edit seeding.
-- Mock additions: minimal `ColorPickerFrame` and real-UI color view coverage.
-  Full suite: **372 passed / 0 failed**.
+- New `105_addon_v14_channel_ui_spec.lua` (6 tests): Close-button geometry and
+  absence of a separate channel page; inline order/color/check/drag wiring;
+  live drag through the real row scripts with a shown proxy, dimmed
+  placeholder, cursor-delta live upward/downward swaps and release cleanup
+  without changing live order; no dirty prompt when a click/drag ends at the
+  original order; ColorPickerFrame apply/cancel; legacy live fallback and
+  first-edit seeding with live drag.
+- Mock additions: minimal `ColorPickerFrame`. Full suite: **373 passed / 0
+  failed**.
 
 ## 1.3.1 — 2027-01-02
 

@@ -1,12 +1,13 @@
 -- 105_addon_v14_channel_ui_spec.lua
--- v1.4 real-UI coverage for the channel order/color view and footer layout:
---   * Close sits below the apply row, at the far right.
---   * The channel view lists channels in preset order with color swatches,
---     selected-tab membership checkboxes and up/down reordering.
---   * Swatches open ColorPickerFrame and edit draft.channelColors; Cancel
---     restores the previous colors/dirty state.
---   * Legacy presets display live channel values and seed channelColors when
---     first edited.
+-- v1.4 real-UI coverage for the inline channel column and footer layout:
+--   * Close sits below the apply row, at the far right; no separate channel page.
+--   * The chat channel column itself shows order, text color swatches,
+--     selected-tab checkboxes and draggable rows.
+--   * Color swatches open ColorPickerFrame and edit draft.channelColors; Cancel
+--     restores previous colors/dirty state.
+--   * Dragging a channel row reorders draft.channelOrder without changing the
+--     live channel order.
+--   * Legacy presets show live channel values and seed colors when first edited.
 
 local F = require("support.fixtures")
 
@@ -14,16 +15,12 @@ local function color(r, g, b)
     return { r = r, g = g, b = b }
 end
 
-local function colorFromList(list)
-    return { r = list[1], g = list[2], b = list[3], a = 1 }
-end
-
 local function assertColor(actual, expected, message)
     assertNotNil(actual, message or "color missing")
-    local ar = actual.r
-    local ag = actual.g
-    local ab = actual.b
-    if ar == nil then ar, ag, ab = actual[1], actual[2], actual[3] end
+    local ar, ag, ab = actual.r, actual.g, actual.b
+    if ar == nil then
+        ar, ag, ab = actual[1], actual[2], actual[3]
+    end
     assertTrue(math.abs((ar or 0) - expected.r) <= 0.0001, (message or "color") .. " r")
     assertTrue(math.abs((ag or 0) - expected.g) <= 0.0001, (message or "color") .. " g")
     assertTrue(math.abs((ab or 0) - expected.b) <= 0.0001, (message or "color") .. " b")
@@ -80,7 +77,6 @@ local function legacyConfig()
     }
 end
 
--- Live CHANNEL<n> colors matching the uiWorld order: General=1, Trade=2, LocalDefense=3.
 local function setLiveChannelColors(env)
     local values = {
         CHANNEL1 = { 0.11, 0.12, 0.13 },
@@ -107,50 +103,37 @@ local function openUI(t, opts)
     return h
 end
 
-Test.describe("v1.4 real UI: footer layout", function()
-    Test.it("places Close below the apply row at the far right and adds the channel view button", function(t)
+Test.describe("v1.4 real UI: footer and inline channel column layout", function()
+    Test.it("moves Close below the apply row at the far right and keeps channels inline", function(t)
         local h = openUI(t, { db = F.db(savedConfig()) })
         local ui = h.ns.UI
         local L = h.ns.L
-        assertNotNil(ui.channelSettingsButton)
-        assertEqual(ui.channelSettingsButton:GetText(), L.BTN_CHANNEL_SETTINGS)
+        assertNil(ui.channelSettingsButton, "there must be no separate channel settings page button")
+        assertNil(ui.channelView, "there must be no separate channel view frame")
         assertEqual(ui.closeButton:GetText(), L.BTN_CLOSE)
 
         local closePoint = rawget(ui.closeButton, "__points")
         local applyPoint = rawget(ui.applyButtons[1], "__points")
-        local settingsPoint = rawget(ui.channelSettingsButton, "__points")
         assertEqual(closePoint[1], "BOTTOMRIGHT")
         assertEqual(closePoint[2], ui.configFrame)
         assertEqual(closePoint[3], "BOTTOMRIGHT")
         assertEqual(closePoint[4], -24)
         assertEqual(closePoint[5], 30)
-        assertEqual(settingsPoint[1], "BOTTOMRIGHT")
-        assertEqual(settingsPoint[4], -24)
-        assertEqual(settingsPoint[5], 96)
         assertEqual(applyPoint[1], "BOTTOMLEFT")
         assertEqual(applyPoint[5], 64)
         assertTrue(closePoint[5] < applyPoint[5], "Close must be on the line below the apply buttons")
         assertNotNil(ui.closeX)
+        assertEqual(ui.chanHint:GetText(), L.CHAN_HINT)
     end)
-end)
 
-Test.describe("v1.4 real UI: channel order and color view", function()
-    Test.it("shows saved channel order, color swatches and selected-tab checks", function(t)
+    Test.it("shows channel order, color swatches, checkboxes and drag wiring in the channel column", function(t)
         local h = openUI(t, { db = F.db(savedConfig()) })
         local ui = h.ns.UI
-        local L = h.ns.L
-        assertFalse(ui.channelView:IsShown())
-        assertTrue(ui.editorTitle:IsShown())
-
-        ui.channelSettingsButton:Click()
-        assertEqual(ui.rightView, "channels")
-        assertTrue(ui.channelView:IsShown())
-        assertFalse(ui.editorTitle:IsShown())
-        assertEqual(ui.channelSettingsButton:GetText(), L.BTN_BACK_TO_TABS)
-        assertListEqual(ui.channelViewRowNames, { "Trade", "General", "LocalDefense" })
-
-        local rows = ui.channelViewRows
+        assertListEqual(ui.channelDisplayNames, { "Trade", "General", "LocalDefense" })
+        local rows = ui.chanRows
         for i = 1, 3 do
+            assertNotNil(rows[i].frame)
+            assertTrue(rows[i].frame:IsShown())
             assertTrue(rows[i].cb:IsShown())
             assertTrue(rows[i].label:IsShown())
             assertTrue(rows[i].swatch:IsShown())
@@ -166,21 +149,26 @@ Test.describe("v1.4 real UI: channel order and color view", function()
         assertFalse(rows[1].cb:GetChecked(), "General tab does not show Trade")
         assertTrue(rows[2].cb:GetChecked(), "General tab shows General")
         assertFalse(rows[3].cb:GetChecked(), "General tab does not show LocalDefense")
-        assertFalse(rows[1].up:IsEnabled())
-        assertTrue(rows[1].down:IsEnabled())
-        assertTrue(rows[3].up:IsEnabled())
-        assertFalse(rows[3].down:IsEnabled())
-        assertFalse(ui.channelViewNotice:IsShown(), "complete order/colors must not show the fallback notice")
-    end)
 
-    Test.it("toggles preset-tab channels and reorders draft order without changing live order", function(t)
+        -- Rows are mouse-enabled frames registered for left-button drag with
+        -- OnDragStart/OnDragStop scripts and a right-edge grip.
+        for i = 1, 3 do
+            assertTrue(rawget(rows[i].frame, "__mouseEnabled") == true)
+            local drag = rawget(rows[i].frame, "__drag")
+            assertTrue(type(drag) == "table" and drag[1] == "LeftButton", "row must register LeftButton drag")
+            assertNotNil(rows[i].frame:GetScript("OnDragStart"))
+            assertNotNil(rows[i].frame:GetScript("OnDragStop"))
+        end
+    end)
+end)
+
+Test.describe("v1.4 real UI: channel column editing", function()
+    Test.it("toggles selected-tab channels and drag-reorders draft order without changing live order", function(t)
         local h = openUI(t, { db = F.db(savedConfig()) })
         local ui = h.ns.UI
-        local L = h.ns.L
-        ui.channelSettingsButton:Click()
-        local rows = ui.channelViewRows
 
         -- General tab membership: check then uncheck Trade.
+        local rows = ui.chanRows
         rows[1].cb:SetChecked(true)
         rows[1].cb:Click()
         assertTrue(h.ns.ArrayContains(ui.draft.general.channels, "Trade"))
@@ -189,10 +177,10 @@ Test.describe("v1.4 real UI: channel order and color view", function()
         rows[1].cb:Click()
         assertFalse(h.ns.ArrayContains(ui.draft.general.channels, "Trade"))
 
-        -- Select the preset tab on the left; the view refreshes its checkboxes.
+        -- Select the preset tab on the left; the column refreshes its checkboxes.
         ui.tabRows[2].button:Click()
         assertEqual(ui:GetSelectedKey(), 1)
-        rows = ui.channelViewRows
+        rows = ui.chanRows
         assertTrue(rows[1].cb:GetChecked(), "TradeTab shows Trade")
         assertFalse(rows[2].cb:GetChecked())
         assertFalse(rows[3].cb:GetChecked())
@@ -202,30 +190,81 @@ Test.describe("v1.4 real UI: channel order and color view", function()
         assertFalse(h.ns.ArrayContains(ui.draft.general.channels, "LocalDefense"),
             "editing a preset tab must not alter General")
 
-        -- Reorder: Trade down, then Trade down again.
-        rows[1].down:Click()
+        -- Live drag: a floating row preview follows the cursor and the list
+        -- reorders during the drag (not only on release).
+        local cursorY = 100
+        ui.GetChannelDragCursor = function() return 100, cursorY end
+
+        local draggedFrame = ui.chanRows[1].frame
+        h.world:InvokeScript(draggedFrame, "OnDragStart")
+        assertNotNil(ui.channelDrag, "drag start should record the dragged channel")
+        assertEqual(ui.channelDrag.name, "Trade")
+        assertTrue(ui.channelDragProxy.frame:IsShown(), "drag proxy should be shown while dragging")
+        assertEqual(ui.channelDragProxy.label:GetText(), "1. Trade")
+        assertColor(rawget(ui.channelDragProxy.swatchTexture, "__colorTexture"), color(0.2, 0.3, 0.4),
+            "proxy swatch mirrors the dragged channel")
+        assertTrue(ui.channelDragDriver:IsShown(), "drag update driver should run")
+        assertNotNil(ui.channelDragDriver:GetScript("OnUpdate"))
+        assertTrue(rawget(ui.chanRows[1].frame, "__alpha") == 0.35, "the dragged row placeholder dims")
+
+        -- Small movement (below threshold) keeps the order stable.
+        cursorY = 96
+        ui:OnChannelDragUpdate(0)
+        assertListEqual(ui.draft.channelOrder, { "Trade", "General", "LocalDefense" })
+
+        -- Moving the pointer down by more than half a row height swaps the
+        -- dragged channel down immediately, while the button is still held.
+        cursorY = 75
+        ui:OnChannelDragUpdate(0)
         assertListEqual(ui.draft.channelOrder, { "General", "Trade", "LocalDefense" })
-        assertListEqual(ui.channelViewRowNames, { "General", "Trade", "LocalDefense" })
-        rows[2].down:Click()
+        assertListEqual(ui.channelDisplayNames, { "General", "Trade", "LocalDefense" })
+        assertEqual(ui.channelDrag.index, 2)
+        assertTrue(rawget(ui.chanRows[2].frame, "__alpha") == 0.35, "placeholder follows the dragged channel")
+        assertTrue(ui.channelDragProxy.frame:IsShown(), "proxy stays visible during live sorting")
+        assertTrue(rawget(ui.channelDragProxy.frame, "__points") ~= nil, "proxy position follows cursor updates")
+
+        -- Same cursor position again must not oscillate.
+        ui:OnChannelDragUpdate(0)
+        assertListEqual(ui.draft.channelOrder, { "General", "Trade", "LocalDefense" })
+
+        -- Move one more row down.
+        cursorY = 55
+        ui:OnChannelDragUpdate(0)
         assertListEqual(ui.draft.channelOrder, { "General", "LocalDefense", "Trade" })
-        assertListEqual(ui.channelViewRowNames, { "General", "LocalDefense", "Trade" })
+        assertListEqual(ui.channelDisplayNames, { "General", "LocalDefense", "Trade" })
+        h.world:InvokeScript(draggedFrame, "OnDragStop")
+        assertNil(ui.channelDrag, "drag stop clears the drag state")
+        assertFalse(ui.channelDragProxy.frame:IsShown(), "proxy hides on release")
+        assertFalse(ui.channelDragDriver:IsShown(), "update driver stops on release")
+        for i = 1, 3 do
+            assertEqual(rawget(ui.chanRows[i].frame, "__alpha"), 1, "placeholder alpha restores")
+        end
+
+        -- Drag Trade back up from row 3 to row 1.
+        local secondFrame = ui.chanRows[3].frame
+        cursorY = 55
+        h.world:InvokeScript(secondFrame, "OnDragStart")
+        assertEqual(ui.channelDrag.name, "Trade")
+        assertEqual(ui.channelDragProxy.label:GetText(), "3. Trade")
+        cursorY = 75
+        ui:OnChannelDragUpdate(0)
+        assertListEqual(ui.draft.channelOrder, { "General", "Trade", "LocalDefense" })
+        cursorY = 95
+        ui:OnChannelDragUpdate(0)
+        assertListEqual(ui.draft.channelOrder, { "Trade", "General", "LocalDefense" })
+        h.world:InvokeScript(secondFrame, "OnDragStop")
+        assertNil(ui.channelDrag)
+        assertListEqual(ui.draft.channelOrder, { "Trade", "General", "LocalDefense" })
+        assertEqual(ui.chanRows[1].label:GetText(), "1. Trade")
+        assertEqual(ui.chanRows[3].label:GetText(), "3. LocalDefense")
         assertListEqual(channelNames(h.env), { "General", "Trade", "LocalDefense" },
             "live channel order must not change while editing the draft")
-
-        -- Back to the tab editor.
-        ui.channelSettingsButton:Click()
-        assertEqual(ui.rightView, "tabs")
-        assertFalse(ui.channelView:IsShown())
-        assertTrue(ui.editorTitle:IsShown())
-        assertEqual(ui.channelSettingsButton:GetText(), L.BTN_CHANNEL_SETTINGS)
     end)
 
     Test.it("edits channel colors through ColorPickerFrame and restores them on Cancel", function(t)
         local h = openUI(t, { db = F.db(savedConfig()) })
         local ui = h.ns.UI
-        local L = h.ns.L
-        ui.channelSettingsButton:Click()
-        local rows = ui.channelViewRows
+        local rows = ui.chanRows
         -- General is row 2 in the saved order.
         rows[2].swatch:Click()
         local picker = h.env.ColorPickerFrame
@@ -247,17 +286,14 @@ Test.describe("v1.4 real UI: channel order and color view", function()
             "row swatch reverts on Cancel")
     end)
 
-    Test.it("legacy presets show live channel colors and seed order/colors on first edit", function(t)
+    Test.it("legacy presets show live channel colors in the column and seed values on first edit", function(t)
         local h = openUI(t, { db = F.db(legacyConfig()) })
         local ui = h.ns.UI
-        local L = h.ns.L
-        ui.channelSettingsButton:Click()
-        local rows = ui.channelViewRows
-        assertListEqual(ui.channelViewRowNames, { "General", "Trade", "LocalDefense" })
+        local rows = ui.chanRows
+        assertListEqual(ui.channelDisplayNames, { "General", "Trade", "LocalDefense" })
         assertColor(rawget(rows[1].swatchTexture, "__colorTexture"), color(0.11, 0.12, 0.13), "live General")
         assertColor(rawget(rows[2].swatchTexture, "__colorTexture"), color(0.21, 0.22, 0.23), "live Trade")
         assertColor(rawget(rows[3].swatchTexture, "__colorTexture"), color(0.9, 0.8, 0.7), "live LocalDefense")
-        assertTrue(ui.channelViewNotice:IsShown(), "legacy preset should show the fallback notice")
 
         rows[2].swatch:Click()
         local picker = h.env.ColorPickerFrame
@@ -270,8 +306,51 @@ Test.describe("v1.4 real UI: channel order and color view", function()
         assertColor(ui.draft.channelColors.LocalDefense, color(0.9, 0.8, 0.7), "seeded LocalDefense color")
         assertNil(ui.draft.channelOrder, "editing a color alone must not create channelOrder")
 
-        rows[1].down:Click()
+        -- Dragging the first row down initializes channelOrder for the legacy preset.
+        local cursorY = 100
+        ui.GetChannelDragCursor = function() return 100, cursorY end
+        local draggedFrame = ui.chanRows[1].frame
+        h.world:InvokeScript(draggedFrame, "OnDragStart")
+        cursorY = 75
+        ui:OnChannelDragUpdate(0)
+        h.world:InvokeScript(draggedFrame, "OnDragStop")
         assertListEqual(ui.draft.channelOrder, { "Trade", "General", "LocalDefense" })
-        assertFalse(ui.channelViewNotice:IsShown(), "notice hides once both order and colors exist")
+        assertListEqual(channelNames(h.env), { "General", "Trade", "LocalDefense" })
+    end)
+
+    Test.it("does not report unsaved changes when a click or drag ends at the original order", function(t)
+        local h = openUI(t, { db = F.db(savedConfig()) })
+        local ui = h.ns.UI
+        local cursorY = 100
+        ui.GetChannelDragCursor = function() return 100, cursorY end
+
+        -- Click-like drag with no movement must not mark the draft dirty.
+        local draggedFrame = ui.chanRows[1].frame
+        h.world:InvokeScript(draggedFrame, "OnDragStart")
+        assertFalse(ui.dirty, "starting a drag alone must not dirty the draft")
+        ui:OnChannelDragUpdate(0)
+        h.world:InvokeScript(draggedFrame, "OnDragStop")
+        assertFalse(ui.dirty, "no movement must not dirty the draft")
+        assertFalse(ui:ShouldConfirmClose(), "closing must not prompt after an inactive drag")
+        assertListEqual(ui.draft.channelOrder, { "Trade", "General", "LocalDefense" })
+
+        -- Drag down one row (dirty during the drag), then drag back up to the
+        -- original position before releasing: dirty must be restored on stop.
+        draggedFrame = ui.chanRows[1].frame
+        h.world:InvokeScript(draggedFrame, "OnDragStart")
+        assertFalse(ui.dirty)
+        cursorY = 75
+        ui:OnChannelDragUpdate(0)
+        assertListEqual(ui.draft.channelOrder, { "General", "Trade", "LocalDefense" })
+        assertTrue(ui.dirty, "live reorder marks the draft dirty while dragging")
+        cursorY = 100
+        ui:OnChannelDragUpdate(0)
+        assertListEqual(ui.draft.channelOrder, { "Trade", "General", "LocalDefense" })
+        h.world:InvokeScript(draggedFrame, "OnDragStop")
+        assertFalse(ui.dirty, "returning to the original order restores the previous dirty state")
+        assertFalse(ui:ShouldConfirmClose(), "closing must not prompt when the final order is unchanged")
+        assertListEqual(ui.draft.channelOrder, { "Trade", "General", "LocalDefense" })
+        assertFalse(ui.channelDragProxy.frame:IsShown())
+        assertFalse(ui.channelDragDriver:IsShown())
     end)
 end)

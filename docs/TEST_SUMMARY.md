@@ -3,20 +3,20 @@
 - **运行日期**：2027-01-02
 - **运行环境**：Windows / CPython 3.14.8 / lupa 2.9 内置 **Lua 5.1**（离线，位于 `tools/pylibs`）
 - **运行命令**：`python tests\run_tests.py`（在 `D:\DSH_workspaces\魔兽世界\ChatTabPresets`）
-- **最终结果**：**372 passed / 0 failed / 0 skipped**
+- **最终结果**：**373 passed / 0 failed / 0 skipped**
   - 模拟器与环境自检（`--area mock`）：77 项
-  - 插件行为测试（`--area addon`）：295 项
+  - 插件行为测试（`--area addon`）：296 项
     - 其中 v1.0 基线：131 项
     - v1.1 新增：**99 项** — `75_addon_v11_ui_spec.lua` 29 项、`90_addon_v11_core_spec.lua` 32 项、`95_addon_v11_apply_spec.lua` 38 项
     - v1.1.1 新增：**26 项** — `98_addon_v111_fixes_spec.lua`
     - v1.2.0 新增：**24 项** — `99_addon_v12_login_flow_spec.lua`
     - v1.3.0 新增：**9 项** — `100_addon_v13_chat_settings_spec.lua`
     - v1.3.1 新增：**1 项** — `100_addon_v13_chat_settings_spec.lua`（`ChatTypeInfo` 代理表回归）
-    - v1.4.0 新增：**5 项** — `105_addon_v14_channel_ui_spec.lua`
+    - v1.4.0 新增：**6 项** — `105_addon_v14_channel_ui_spec.lua`
 - **原始输出存档**：`dist/_test_output.txt`（本地测试日志，不进入发布 zip）
 - **测试代码**：`tests/`；运行、mock 与 v1.1 控件驱动说明见 `tests/README.md`
 
-> **权威摘要**：v1.4.0 测试基线 **372/372**（mock 77 + addon 295；v1.1 新增 99、v1.1.1 新增 26、v1.2 新增 24、v1.3 新增 9、v1.3.1 新增 1、v1.4 新增 5）。v1.1.1 覆盖实机 `SHOWN 0` 停靠页/数字 `isDocked=1`、读取后自动选中/命名状态、Esc 显式键盘路由；v1.2 覆盖登录聊天使用提示、全部用户文案去除预设版本号、布局一致性比较（含不可用/禁用频道）、一键应用、按角色永久“不应用”选择及旧空预设安全迁移；v1.3 覆盖频道顺序与文字颜色采集、校验/比较、replace_all 与 add_all 恢复、旧预设兼容、登录比较及回滚；v1.3.1 按实机 `ChatFrameSetup.lua` 的代理表/清空原始表语义新增回归，mock 同步修改；v1.4 覆盖真实 UI 的频道视图、取色器/取消、草稿排序/勾选、旧预设显示回退与底部关闭按钮位置。未覆盖项见 `tests/README.md` 与下文第 3 节。
+> **权威摘要**：v1.4.0 测试基线 **373/373**（mock 77 + addon 296；v1.1 新增 99、v1.1.1 新增 26、v1.2 新增 24、v1.3 新增 9、v1.3.1 新增 1、v1.4 新增 6）。v1.1.1 覆盖实机 `SHOWN 0` 停靠页/数字 `isDocked=1`、读取后自动选中/命名状态、Esc 显式键盘路由；v1.2 覆盖登录聊天使用提示、全部用户文案去除预设版本号、布局一致性比较（含不可用/禁用频道）、一键应用、按角色永久“不应用”选择及旧空预设安全迁移；v1.3 覆盖频道顺序与文字颜色采集、校验/比较、replace_all 与 add_all 恢复、旧预设兼容、登录比较及回滚；v1.3.1 按实机 `ChatFrameSetup.lua` 的代理表/清空原始表语义新增回归，mock 同步修改；v1.4 覆盖真实 UI 的聊天频道列内联色块/勾选、浮动行与光标位移实时拖动、回到原序时恢复未保存状态、取色器/取消、旧预设显示回退与底部关闭按钮位置。未覆盖项见 `tests/README.md` 与下文第 3 节。
 
 > 测试全部在无头（headless）模拟环境中运行，不代表真实游戏登录会话验收。实机验收项见 [IN_GAME_CHECKLIST.md](IN_GAME_CHECKLIST.md)。
 
@@ -116,13 +116,14 @@
 - **应用（4 项）**：replace_all 交换频道槽位并同步 `ChatTypeInfo["CHANNEL<n>"]`，按频道名恢复频道颜色、恢复消息类型与附加颜色，未保存的颜色条目不动，预览列出全局变更；add_all 在无新标签可加时仍可仅恢复全局设置，跳过预设中不存在于当前的频道，当前多出的频道保持相对顺序排在末尾，现有同名标签不被修改；旧预设不重排频道、不改颜色，预览不出现全局设置行，登录比较将未管理字段视为一致；登录比较只检查预设实际保存的颜色键，当前多出的颜色不造成不一致。
 - **回滚（1 项）**：`BuildRollbackSnapshot` 保存全局设置；应用后执行 `RestoreBackup` 能把频道顺序、频道颜色、消息类型颜色与附加颜色恢复到快照值。
 
-### 1.7 插件行为 — v1.4 频道视图与布局（`105_addon_v14_channel_ui_spec.lua`，5 项）
+### 1.7 插件行为 — v1.4 聊天频道列与布局（`105_addon_v14_channel_ui_spec.lua`，6 项）
 
-- **底部布局（1 项）**：底部“关闭”按钮锚定在 `BOTTOMRIGHT`、x=-24、y=30，位于应用按钮行（y=64）下一行；新“频道顺序与颜色”按钮在底部第一行最右侧（y=96），右上角 X 保留。
-- **频道视图显示（1 项）**：点击按钮后右侧切换为频道视图，按钮文字变为“返回标签页”，页签编辑器隐藏；按预设 `channelOrder` 列出 Trade、General、LocalDefense 并显示序号；已保存频道色块优先用 `channelColors`，缺失的 LocalDefense 回退到实机 `CHANNEL3` 颜色；当前标签页勾选状态正确；首行禁用上移、末行禁用下移；旧预设缺项时显示提示。
-- **勾选与排序（1 项）**：频道视图复选框切换 `general.channels` 并更新勾选；切换左侧预设标签后勾选状态刷新；在预设标签上勾选 LocalDefense 不影响 General；下移 Trade 两次后 `draft.channelOrder` 为 `General,LocalDefense,Trade`，`GetChannelList()` 实机顺序保持 `General,Trade,LocalDefense`；返回标签页后恢复编辑器显示。
+- **底部布局（1 项）**：底部“关闭”按钮锚定在 `BOTTOMRIGHT`、x=-24、y=30，位于应用按钮行（y=64）下一行；不存在单独的频道视图按钮/页面（`channelSettingsButton`/`channelView` 为 nil）；频道列提示为 `L.CHAN_HINT`；右上角 X 保留。
+- **频道列显示（1 项）**：`chanRows` 按预设 `channelOrder` 列出 Trade、General、LocalDefense 并显示序号；`chanRows[i].frame` 为可拖拽 Frame（`__mouseEnabled`、注册 `LeftButton`、带 `OnDragStart/OnDragStop` 脚本），内含 `cb`、`label`、`swatch`；已保存频道色块优先用 `channelColors`，缺失的 LocalDefense 回退到实机 `CHANNEL3` 颜色；当前标签页勾选状态正确。
+- **勾选与实时拖动（1 项）**：列内复选框切换 `general.channels` 并更新勾选；切换左侧预设标签后勾选状态刷新；在预设标签上勾选 LocalDefense 不影响 General。通过真实 `row.frame` 的 `OnDragStart`/`OnDragStop` 脚本开始拖动后，浮动预览行显示相同文字/色块、原行变暗（alpha 0.35）、`OnUpdate` 驱动帧显示。测试覆写 `GetChannelDragCursor` 后调用 `OnChannelDragUpdate`：按光标相对按下位置的垂直位移计算，半行（10px）内不换位；越过半行阈值在松手前实时下移/上移；同一位置不振荡。拖动向下再向上后 `draft.channelOrder` 回到 `Trade,General,LocalDefense`，松手隐藏预览/驱动并还原 alpha；`GetChannelList()` 实机顺序保持 `General,Trade,LocalDefense`。
 - **取色器（1 项）**：点击 General 色块触发 `ColorPickerFrame:SetupColorPickerAndShow` 且初始颜色为预设色；`swatchFunc` 写回 `draft.channelColors`、置脏并刷新色块；`cancelFunc` 还原打开前的颜色、色块和未保存状态。
-- **旧预设回退（1 项）**：无频道顺序/颜色的旧预设视图显示当前游戏内三个频道颜色并显示提示；第一次取色会用当前频道颜色补全 `channelColors` 再写入修改；仅改颜色不创建 `channelOrder`；第一次下移才初始化 `channelOrder`，两项齐全后提示隐藏。
+- **旧预设回退（1 项）**：无频道顺序/颜色的旧预设列显示当前游戏内三个频道颜色；第一次取色会用当前频道颜色补全 `channelColors` 再写入修改；仅改颜色不创建 `channelOrder`；第一次实时拖动（`OnChannelDragUpdate`）才初始化 `channelOrder`。
+- **未改顺序时清除未保存状态（1 项）**：无位移点击式拖动不置脏、`ShouldConfirmClose()` 为 false；拖动一行实时置脏后拖回原位置再松手，恢复拖动前的 `channelOrder` 和脏状态，关闭不提示保存；预览/驱动帧隐藏。
 
 ## 2. 测试中发现并修复的问题
 
@@ -172,7 +173,8 @@
 | 仅新增在无新标签但设置不同时被拦住 | `ConfirmDraftApply` 的仅新增空操作判断加入 `plan.globalChanges.any`；确认框与结果框列出全局设置变更/结果。 |
 | 全局设置失败时无法回滚 | replace 模式快照包含 `chatSettings`，`RestoreBackup` 一并恢复；仅新增失败路径额外保存并恢复全局设置快照；缺失接口时记录 `warnings` 并在结果框提示。 |
 | 实机测试反馈“频道的文字颜色没正确同步” | 读取实机 `SavedVariables` 发现 `channelColors`/`colors` 为空。根因：实机 `ChatFrameSetup.lua:3-12` 给 `ChatTypeInfo` 设置 `__index` 代理表，`ChatFrameUtil.lua:809-833` 的 `ImportAllListsToHash()` 把条目移入代理后 `table.wipe` 原始表，`pairs(ChatTypeInfo)` 为空。v1.3.1 用 `collectChatTypeInfos()` 枚举代理表 + 原始表 + 事件名；mock 改为同样的代理/清空结构，并新增 1 项回归。实机旧 v1.3.0 预设颜色为空，需重新读取并保存。 |
-| 用户确认颜色可用后，希望插件内显示频道顺序/颜色并调整关闭按钮位置 | v1.4.0 新增右侧“频道顺序与颜色”视图（底部第一行最右侧按钮切换）：每行含当前预设标签页频道勾选、序号与频道名、文字颜色色块、上移/下移；色块使用游戏 `ColorPickerFrame` 修改草稿，取消还原；顺序只改草稿 `channelOrder`；旧预设显示当前游戏内值并按首次编辑写入草稿。关闭按钮移动到应用行下方最右侧。新增 5 项真实 UI 测试。 |
+| 用户确认颜色可用后，希望直接在“聊天频道”列拖动排序和改色，并把关闭按钮移到应用行下方 | v1.4.0 先实现了单独的频道页与上移/下移，用户反馈要求不做单独页面后在发布前改为：现有“聊天频道”列每行含复选框、序号/名称、颜色色块、拖动握柄；拖动行只改草稿 `channelOrder`，色块使用游戏 `ColorPickerFrame` 修改草稿、取消还原；旧预设显示当前游戏内值并按首次编辑写入草稿。关闭按钮移动到应用行下方最右侧。 |
+| 实机拖动时行不跟随指针，且拖动点击后未改变预设也会提示未保存 | 先改为浮动预览行 + `OnUpdate` 实时换位（原来只在松手排序）；用户仍反馈拖动几次后顺序未变但出现未保存提示，进一步把排序从绝对行中心坐标改为**相对按下位置的光标垂直位移**（一个行高一步、半行阈值），避免坐标/缩放误差；同时记录拖动前的 `channelOrder`/dirty/状态，松手时若最终顺序与按下前相同（含未越过阈值或拖回原位）全部恢复，因此关闭不再误报。色块加入半级 8 位色容差避免取色器浮点漂移置脏。新增 1 项未保存状态恢复测试。 |
 
 ### v1.0 基线（保留）
 
@@ -195,12 +197,12 @@
 自动测试无法替代真实客户端，以下项目由 [IN_GAME_CHECKLIST.md](IN_GAME_CHECKLIST.md) 手工验收；`tests/README.md` 也逐条列出了自动化限制：
 
 - **没有任何真实客户端登录验收**：未启动 `Wow.exe`、未鼠标点击真实窗口。
-- `UIPanelScrollFrameTemplate`、`UIPanelCloseButton`、`UIPanelButtonTemplate` 在 12.1.7 实机中的实际外观与交互；900×700 新窗口在真实 UI 缩放/分辨率下的布局、字体溢出与按钮文字完整性。v1.4.0 新增的频道视图（590px 滚动区、色块、46px 上移/下移按钮、较长中文频道名）和移动后的底部关闭按钮只按 mock 几何验证，需在真实界面确认不重叠/不裁切。
+- `UIPanelScrollFrameTemplate`、`UIPanelCloseButton`、`UIPanelButtonTemplate` 在 12.1.7 实机中的实际外观与交互；900×700 新窗口在真实 UI 缩放/分辨率下的布局、字体溢出与按钮文字完整性。v1.4.0 的频道列内联控件（260px 内容宽、162px 名称、22px 色块、握柄纹理、较长中文频道名）和移动后的底部关闭按钮只按 mock 几何验证，需在真实界面确认不重叠/不裁切。
 - 真实客户端对 `EnableKeyboard(true)` / `SetPropagateKeyboardInput(false)`、`OnKeyDown("ESCAPE")`、`OnEscapePressed` 与 `UISpecialFrames` 的实际分发顺序/优先级；自动测试用 `PressEscape()` 简化模型（焦点输入框 → 当前键盘接管帧 → 回退），未启动游戏实测；战斗中的受保护行为也只按已知 API 限制建模。旧 `75` 中直接 `Hide()` 的用例覆盖回退和程序性隐藏，不是真实按键验收。
 - v1.1.1 的“全部读取”根因由 12.1.7 源码 + 真实 `chat-cache.txt` 静态核对确认；新版本尚未在登录会话中重新点击（旧 bug 版本的存档 rev4 仍可能含空 `tabs`，需用新版重新读取并保存/应用）。
 - v1.2.0 的登录自动差异比较、一键应用入口、永久“不应用”选择与登录聊天提示仅通过无头模拟/fake UI 验证；真实客户端聊天框显示、登录时序、未加入/禁用/社区频道与真实布局差异未重新实机点击。旧版空 tabs 的保护是基于本机观察到的手册安全启发式，不是通用数据修复；旧存档需重新读取/保存。
 - v1.3.0 实机测试发现颜色为空：已从实机 `SavedVariables`（`colors`/`channelColors` 为空而 `additionalColors` 有值）结合源码确认根因是 `ChatTypeInfo` 在实机被代理并清空原始表（`pairs()` 为空）。v1.3.1 修复后用户已实机确认颜色读取/应用可用。`C_ChatInfo.SwapChatChannelsByChannelIndex` 的实际排序、`UPDATE_CHAT_COLOR` 事件同步、颜色持久化到 `chat-cache.txt`、`frame.channelList` 重载后的顺序以及登录比较结果仍需继续观察；在游戏内应用后建议 `/reload` 核对。
-- v1.4.0 的频道顺序/颜色视图与关闭按钮新位置仅通过无头真实 UI 测试与几何断言验证；`ColorPickerFrame` 用最小 mock 模拟 `SetupColorPickerAndShow`/`GetColorRGB`/`swatchFunc`/`cancelFunc`，未在真实游戏点击取色器，也未验证真实 `ScrollFrame` 滚动、鼠标命中与中文频道名截断。需按实机清单核对。
+- v1.4.0 的“聊天频道”列内联拖动/色块与关闭按钮新位置仅通过无头真实 UI 测试与几何/脚本断言验证；`ColorPickerFrame` 用最小 mock 模拟 `SetupColorPickerAndShow`/`GetColorRGB`/`swatchFunc`/`cancelFunc`。实时拖动测试直接调用 `OnChannelDragUpdate` 并覆写 `GetChannelDragCursor` 提供光标 Y（按位移增量计算，不再依赖绝对行中心），未在真实游戏点击取色器，也未验证真实 `ScrollFrame` 滚动、鼠标命中、`InputUtil.GetCursorPosition(UIParent)` 的屏幕坐标与中文频道名截断。实机历史：首个版本仅松手排序 → 第二版浮动预览但绝对行中心坐标未达预期 → 本版按光标位移实时换位并在回到原序时恢复未保存状态，仍建议实机确认手感与关闭行为。
 - 真实 `SETTINGS_LOADED` / `UPDATE_CHAT_WINDOWS` 触发顺序与次数；9 秒超时兜底在实机上的表现。
 - C API 对 `chat-cache.txt` 的实际落盘时机；应用后立即 `/reload` 的持久性；SavedVariables 文件落盘。
 - 12.1.7 对标签名称长度/重名/频道名的真实限制。
@@ -216,7 +218,7 @@ cd D:\DSH_workspaces\魔兽世界\ChatTabPresets
 python tests\run_tests.py
 python tests\run_tests.py -v          # 逐项列出通过用例
 python tests\run_tests.py --area mock # 仅模拟器自检（77）
-python tests\run_tests.py --area addon # 仅插件行为（295）
+python tests\run_tests.py --area addon # 仅插件行为（296）
 python tests\run_tests.py -k "Real UI v1.1"
 python tests\run_tests.py -k "v1.1"
 ```

@@ -8,8 +8,8 @@ Project root: <仓库目录>
 [v1.3 chat settings: validation and comparison] 2 passed, 0 failed
 [v1.3 chat settings: apply] 4 passed, 0 failed
 [v1.3 chat settings: rollback] 1 passed, 0 failed
-[v1.4 real UI: footer layout] 1 passed, 0 failed
-[v1.4 real UI: channel order and color view] 4 passed, 0 failed
+[v1.4 real UI: footer and inline channel column layout] 2 passed, 0 failed
+[v1.4 real UI: channel column editing] 4 passed, 0 failed
 [Mock: message groups (ChatFrameMixin + GetChatWindowMessages)] 8 passed, 0 failed
 [Mock: channels (frame AddChannel/RemoveChannel + window channel config)] 10 passed, 0 failed
 [Mock: window info, rename and font size] 5 passed, 0 failed
@@ -77,4 +77,4 @@ Project root: <仓库目录>
 [v1.2 login mismatch flow: don't apply is a sticky per-character choice] 6 passed, 0 failed
 [v1.2 login mismatch detection: matching, migration and invalid presets] 6 passed, 0 failed
 
-TOTAL 372 | PASSED 372 | FAILED 0 | SKIPPED 0
+TOTAL 373 | PASSED 373 | FAILED 0 | SKIPPED 0

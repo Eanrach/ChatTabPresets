@@ -469,14 +469,14 @@ function UI:CreateConfigFrame()
 
     local chanScroll = CreateFrame("ScrollFrame", "ChatTabPresetsChanScroll", right, "UIPanelScrollFrameTemplate")
     local chanContent = CreateFrame("Frame", nil, chanScroll)
-    chanContent:SetSize(240, 20)
+    chanContent:SetSize(260, 20)
     chanScroll:SetScrollChild(chanContent)
     self.chanScroll = chanScroll
     self.chanContent = chanContent
 
     self.noChannelsText = CreateFontString(chanContent, "OVERLAY", "GameFontHighlightSmall", L.NO_CHANNELS, COLORS.muted)
     self.noChannelsText:SetPoint("TOPLEFT", 0, -2)
-    self.noChannelsText:SetWidth(226)
+    self.noChannelsText:SetWidth(250)
     self.noChannelsText:SetHeight(70)
     self.noChannelsText:SetJustifyH("LEFT")
     self.noChannelsText:SetWordWrap(true)
@@ -485,60 +485,45 @@ function UI:CreateConfigFrame()
     self.msgRows = {}
     self.chanRows = {}
 
-    -- Alternate right-panel view: preset channel order and text colors, laid
-    -- out like the system Chat Settings > Channels page.
-    local channelView = CreateFrame("Frame", nil, right)
-    channelView:SetAllPoints(right)
-    channelView:Hide()
-    self.channelView = channelView
+    -- Floating row preview + per-frame update driver for live channel drag
+    -- sorting. The proxy follows the cursor while the underlying list reorders.
+    local dragDriver = CreateFrame("Frame", nil, frame)
+    dragDriver:SetPoint("TOPLEFT", frame, "TOPLEFT")
+    dragDriver:SetSize(1, 1)
+    dragDriver:Hide()
+    dragDriver:SetScript("OnUpdate", function(_, elapsed)
+        UI:OnChannelDragUpdate(elapsed)
+    end)
+    self.channelDragDriver = dragDriver
 
-    local cvTitle = CreateFontString(channelView, "OVERLAY", "GameFontNormal", L.CHANNEL_VIEW_TITLE, COLORS.text)
-    cvTitle:SetPoint("TOPLEFT", 16, -11)
-    cvTitle:SetWidth(340)
-    cvTitle:SetHeight(22)
-
-    local cvHint = CreateFontString(channelView, "OVERLAY", "GameFontHighlightSmall", L.CHANNEL_VIEW_HINT, COLORS.muted)
-    cvHint:SetPoint("TOPLEFT", 16, -37)
-    cvHint:SetWidth(590)
-    cvHint:SetHeight(30)
-    cvHint:SetWordWrap(true)
-    cvHint:SetJustifyH("LEFT")
-
-    local cvContext = CreateFontString(channelView, "OVERLAY", "GameFontNormalSmall", "", COLORS.gold)
-    cvContext:SetPoint("TOPLEFT", 16, -70)
-    cvContext:SetWidth(590)
-    cvContext:SetHeight(16)
-    self.channelViewContext = cvContext
-
-    local cvNotice = CreateFontString(
-        channelView, "OVERLAY", "GameFontNormalSmall", L.CHANNEL_VIEW_NOT_CAPTURED, COLORS.goldDim
-    )
-    cvNotice:SetPoint("TOPLEFT", 16, -88)
-    cvNotice:SetWidth(590)
-    cvNotice:SetHeight(32)
-    cvNotice:SetWordWrap(true)
-    cvNotice:SetJustifyH("LEFT")
-    self.channelViewNotice = cvNotice
-
-    local cvScroll = CreateFrame("ScrollFrame", "ChatTabPresetsChannelViewScroll", channelView, "UIPanelScrollFrameTemplate")
-    cvScroll:SetPoint("TOPLEFT", channelView, "TOPLEFT", 16, -126)
-    cvScroll:SetSize(590, CONTENT_HEIGHT - 126 - 10)
-    local cvContent = CreateFrame("Frame", nil, cvScroll)
-    cvContent:SetSize(560, 20)
-    cvScroll:SetScrollChild(cvContent)
-    self.channelViewScroll = cvScroll
-    self.channelViewContent = cvContent
-    self.channelViewRows = {}
-    self.channelViewRowNames = {}
-
-    self.channelViewEmpty = CreateFontString(
-        channelView, "OVERLAY", "GameFontHighlightSmall", L.CHANNEL_VIEW_EMPTY, COLORS.muted
-    )
-    self.channelViewEmpty:SetPoint("TOPLEFT", 16, -116)
-    self.channelViewEmpty:SetWidth(560)
-    self.channelViewEmpty:SetHeight(40)
-    self.channelViewEmpty:SetJustifyH("LEFT")
-    self.channelViewEmpty:Hide()
+    local dragProxy = CreateFrame("Frame", nil, UIParent)
+    dragProxy:SetSize(260, 20)
+    dragProxy:SetFrameStrata("DIALOG")
+    dragProxy:EnableMouse(false)
+    dragProxy:Hide()
+    SkinBox(dragProxy, COLORS.rowHover, COLORS.borderGold)
+    local proxyLabel = CreateFontString(dragProxy, "OVERLAY", "GameFontHighlightSmall")
+    proxyLabel:SetPoint("LEFT", dragProxy, "LEFT", 22, 0)
+    proxyLabel:SetJustifyH("LEFT")
+    proxyLabel:SetWordWrap(false)
+    proxyLabel:SetMaxLines(1)
+    proxyLabel:SetWidth(162)
+    proxyLabel:SetHeight(18)
+    proxyLabel:SetTextColor(unpack(COLORS.gold))
+    local proxySwatch = dragProxy:CreateTexture(nil, "ARTWORK")
+    proxySwatch:SetSize(22, 18)
+    proxySwatch:SetPoint("TOPLEFT", dragProxy, "TOPLEFT", 186, -1)
+    for line = 1, 3 do
+        local grip = dragProxy:CreateTexture(nil, "ARTWORK")
+        grip:SetSize(16, 1)
+        grip:SetPoint("TOPRIGHT", dragProxy, "TOPRIGHT", -6, -5 - (line - 1) * 4)
+        grip:SetColorTexture(unpack(COLORS.dim))
+    end
+    self.channelDragProxy = {
+        frame = dragProxy,
+        label = proxyLabel,
+        swatchTexture = proxySwatch,
+    }
 
     -- Footer: status, read/save actions, and the four apply buttons.
     local status = CreateFontString(frame, "OVERLAY", "GameFontHighlightSmall", "", COLORS.muted)
@@ -563,7 +548,7 @@ function UI:CreateConfigFrame()
         return b
     end
 
-    -- Row 1: read + save + discard + channel settings.
+    -- Row 1: read + save + discard.
     self.readAllButton = footerButton(L.BTN_READ_ALL, 162, 24, 96, function()
         UI:OnReadAll()
     end)
@@ -580,10 +565,6 @@ function UI:CreateConfigFrame()
     self.discardButton = footerButton(L.BTN_DISCARD, 96, 502, 96, function()
         UI:OnDiscard()
     end)
-    self.channelSettingsButton = footerButton(L.BTN_CHANNEL_SETTINGS, 168, -24, 96, function()
-        UI:OnToggleChannelView()
-    end, "right")
-    AttachTooltip(self.channelSettingsButton, L.TT_CHANNEL_SETTINGS_TITLE, L.TT_CHANNEL_SETTINGS_BODY)
 
     -- Row 3: Close sits below the apply row, at the far right.
     self.closeButton = footerButton(L.BTN_CLOSE, 84, -24, 30, function()
@@ -711,7 +692,7 @@ function UI:CreateCheckRowTooltip(row)
 end
 
 -- ---------------------------------------------------------------------------
--- Right-panel channel view: global channel order and channel text colors
+-- Channel column: inline color swatches and drag ordering
 -- ---------------------------------------------------------------------------
 
 local function findColorIgnoreCase(map, name)
@@ -731,144 +712,59 @@ local function findColorIgnoreCase(map, name)
     return nil
 end
 
-function UI:EditorWidgets()
-    return {
-        self.editorTitle, self.nameLabel, self.nameBox, self.nameHint, self.generalNote,
-        self.moveUpButton, self.moveDownButton, self.deleteTabButton,
-        self.msgHeader, self.msgHint, self.chanHeader, self.chanHint,
-        self.msgScroll, self.chanScroll,
-    }
-end
-
-function UI:HideEditorWidgets()
-    for _, widget in ipairs(self:EditorWidgets()) do
-        if widget then
-            widget:Hide()
-        end
-    end
-end
-
-function UI:ShowEditorWidgets()
-    for _, widget in ipairs(self:EditorWidgets()) do
-        if widget then
-            widget:Show()
-        end
-    end
-end
-
-function UI:UpdateChannelSettingsButton()
-    if not self.channelSettingsButton then
-        return
-    end
-    if self.rightView == "channels" then
-        self.channelSettingsButton:SetText(L.BTN_BACK_TO_TABS)
-    else
-        self.channelSettingsButton:SetText(L.BTN_CHANNEL_SETTINGS)
-    end
-end
-
-function UI:OnToggleChannelView()
-    if not self.draft then
-        return
-    end
-    if self.nameBox then
-        self.nameBox:ClearFocus()
-    end
-    self.rightView = self.rightView == "channels" and "tabs" or "channels"
-    self:RefreshEditor(true)
-end
-
--- Union of the preset's saved global order, the character's live channels and
--- any channels stored only on the selected preset tab. This keeps a preset
--- readable even when opened on a character that has not joined every channel.
-function UI:BuildChannelViewEntries(spec)
-    local entries, seen = {}, {}
-    local liveByName = {}
-    for _, entry in ipairs(ns.GetChannelListEntries()) do
-        liveByName[ns.Lower(entry.name)] = entry
-    end
-    local function add(name)
-        if type(name) ~= "string" then
-            return
-        end
-        local trimmed = ns.Trim(name)
-        local key = ns.Lower(trimmed)
-        if key == "" or seen[key] then
-            return
-        end
-        seen[key] = true
-        local live = liveByName[key]
-        entries[#entries + 1] = {
-            name = live and live.name or trimmed,
-            label = ns.ResolveChannelName(trimmed),
-            joined = live ~= nil,
-            disabled = live and live.disabled == true or false,
-        }
-    end
-    if self.draft and type(self.draft.channelOrder) == "table" then
-        for _, name in ipairs(self.draft.channelOrder) do
-            add(name)
-        end
-    end
-    for _, name in ipairs(ns.GetChannelOrder()) do
-        add(name)
-    end
-    for _, name in ipairs(spec.channels or {}) do
-        add(name)
-    end
-    return entries
-end
-
-function UI:EnsureChannelViewRow(index)
-    local row = self.channelViewRows[index]
+-- One channel row in the tab editor: checkbox for the selected preset tab,
+-- color swatch, and a draggable row body with a grip at the right edge.
+function UI:EnsureChannelRow(index)
+    local row = self.chanRows[index]
     if row then
         return row
     end
-    local content = self.channelViewContent
-    local cb = CreateFrame("CheckButton", nil, content)
+    local content = self.chanContent
+    local rowFrame = CreateFrame("Frame", nil, content)
+    rowFrame:SetSize(260, 20)
+    rowFrame:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -((index - 1) * 20))
+    rowFrame:EnableMouse(true)
+    rowFrame:RegisterForDrag("LeftButton")
+
+    -- Three small grip lines at the right edge indicate the row is draggable.
+    for line = 1, 3 do
+        local grip = rowFrame:CreateTexture(nil, "ARTWORK")
+        grip:SetSize(16, 1)
+        grip:SetPoint("TOPRIGHT", rowFrame, "TOPRIGHT", -6, -5 - (line - 1) * 4)
+        grip:SetColorTexture(unpack(COLORS.dim))
+    end
+
+    local cb = CreateFrame("CheckButton", nil, rowFrame)
     cb:SetSize(20, 20)
+    cb:SetPoint("LEFT", rowFrame, "LEFT", 0, 0)
     cb:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
     cb:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
     cb:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
     cb:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
-    cb:SetHitRectInsets(0, -332, 0, 0)
-    cb:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -((index - 1) * 26))
 
-    local label = CreateFontString(content, "OVERLAY", "GameFontHighlightSmall")
+    local label = CreateFontString(rowFrame, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("LEFT", cb, "RIGHT", 2, 0)
     label:SetJustifyH("LEFT")
     label:SetWordWrap(false)
     label:SetMaxLines(1)
-    label:SetWidth(330)
+    label:SetWidth(162)
     label:SetHeight(18)
     label:SetTextColor(unpack(COLORS.text))
 
-    local swatch = CreateFrame("Button", nil, content)
-    swatch:SetSize(26, 18)
-    swatch:SetPoint("TOPLEFT", content, "TOPLEFT", 360, -((index - 1) * 26) - 2)
+    local swatch = CreateFrame("Button", nil, rowFrame)
+    swatch:SetSize(22, 18)
+    swatch:SetPoint("TOPRIGHT", rowFrame, "TOPRIGHT", -52, -1)
     SkinBox(swatch, COLORS.panelAlt, COLORS.border)
     local swatchTexture = swatch:CreateTexture(nil, "ARTWORK")
     swatchTexture:SetPoint("TOPLEFT", swatch, "TOPLEFT", 1, -1)
     swatchTexture:SetPoint("BOTTOMRIGHT", swatch, "BOTTOMRIGHT", -1, 1)
-    self:RegisterChannelSwatchTooltip(swatch)
-
-    local up = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-    up:SetSize(46, 20)
-    up:SetPoint("TOPLEFT", content, "TOPLEFT", 428, -((index - 1) * 26) - 3)
-    up:SetText(L.BTN_UP)
-
-    local down = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-    down:SetSize(46, 20)
-    down:SetPoint("TOPLEFT", content, "TOPLEFT", 478, -((index - 1) * 26) - 3)
-    down:SetText(L.BTN_DOWN)
 
     row = {
+        frame = rowFrame,
         cb = cb,
         label = label,
         swatch = swatch,
         swatchTexture = swatchTexture,
-        up = up,
-        down = down,
         index = index,
         name = nil,
         labelText = "",
@@ -879,34 +775,19 @@ function UI:EnsureChannelViewRow(index)
             return
         end
         UI:SetChannelSelected(name, button:GetChecked() and true or false)
-        UI:RefreshChannelView()
+        UI:RefreshChannelColumn()
     end)
     swatch:SetScript("OnClick", function()
         if row.name then
             UI:OnChannelColorClick(row.name)
         end
     end)
-    up:SetScript("OnClick", function()
-        UI:OnChannelMove(row.index, -1)
-    end)
-    down:SetScript("OnClick", function()
-        UI:OnChannelMove(row.index, 1)
-    end)
-    self.channelViewRows[index] = row
-    return row
-end
-
-function UI:RegisterChannelSwatchTooltip(swatch)
-    if swatch.__channelTooltipRegistered then
-        return
-    end
-    swatch.__channelTooltipRegistered = true
     swatch:SetScript("OnEnter", function(button)
-        if not GameTooltip or button.__channelLabelText == nil then
+        if not GameTooltip or not row.name then
             return
         end
         GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
-        GameTooltip:AddLine(button.__channelLabelText, 1, 1, 1, true)
+        GameTooltip:AddLine(row.labelText ~= "" and row.labelText or row.name, 1, 1, 1, true)
         GameTooltip:AddLine(L.CHANNEL_COLOR_TOOLTIP, 1, 1, 1, true)
         GameTooltip:Show()
     end)
@@ -915,42 +796,40 @@ function UI:RegisterChannelSwatchTooltip(swatch)
             GameTooltip:Hide()
         end
     end)
+    rowFrame:SetScript("OnDragStart", function()
+        UI:OnChannelDragStart(row)
+    end)
+    rowFrame:SetScript("OnDragStop", function()
+        UI:OnChannelDragStop(row)
+    end)
+    self.chanRows[index] = row
+    return row
 end
 
-function UI:RefreshChannelView(resetScroll)
-    if not self.draft or not self.channelView then
+function UI:RefreshChannelColumn(resetScroll)
+    if not self.draft then
         return
     end
     local spec = self:GetSelectedSpec()
     if not spec then
         return
     end
-    local key = self:GetSelectedKey()
-    local tabName
-    if key == "general" then
-        tabName = L.TAB_GENERAL_TITLE
-    else
-        tabName = spec.name ~= "" and spec.name or L.TAB_NEW_NAME
-    end
-    self.channelViewContext:SetText(string.format(L.CHANNEL_VIEW_CONTEXT_FMT, tabName))
-
-    local entries = self:BuildChannelViewEntries(spec)
+    local entries = self:BuildChannelEntries(spec)
     local currentColors = ns.GetCurrentChannelColors()
-    self.channelViewRowNames = {}
+    self.channelDisplayNames = {}
     for index, entry in ipairs(entries) do
-        local row = self:EnsureChannelViewRow(index)
+        local row = self:EnsureChannelRow(index)
         row.name = entry.name
         row.index = index
         local suffix = ""
         if entry.disabled then
             suffix = L.CHANNEL_UNAVAILABLE_SUFFIX
-        elseif not entry.joined then
+        elseif entry.missing then
             suffix = L.CHANNEL_UNJOINED_SUFFIX
         end
         row.labelText = entry.label .. suffix
         row.label:SetText(string.format("%d. %s", index, row.labelText))
         row.cb:SetChecked(ns.ArrayContains(spec.channels or {}, entry.name))
-        row.swatch.__channelLabelText = row.labelText
         local color = findColorIgnoreCase(self.draft.channelColors, entry.name)
             or findColorIgnoreCase(currentColors, entry.name)
         local r, g, b = 1, 1, 1
@@ -959,39 +838,36 @@ function UI:RefreshChannelView(resetScroll)
             g = clampColorComponent(color.g)
             b = clampColorComponent(color.b)
         end
+        row.color = { r = r, g = g, b = b }
         row.swatchTexture:SetColorTexture(r, g, b, 1)
-        row.up:SetEnabled(index > 1)
-        row.down:SetEnabled(index < #entries)
+        if self.channelDrag and self.channelDrag.name == entry.name then
+            row.frame:SetAlpha(0.35)
+        else
+            row.frame:SetAlpha(1)
+        end
+        row.frame:Show()
         row.cb:Show()
         row.label:Show()
         row.swatch:Show()
-        row.up:Show()
-        row.down:Show()
-        self.channelViewRowNames[index] = entry.name
+        self.channelDisplayNames[index] = entry.name
     end
-    for index = #entries + 1, #self.channelViewRows do
-        local row = self.channelViewRows[index]
+    for index = #entries + 1, #self.chanRows do
+        local row = self.chanRows[index]
+        row.frame:Hide()
+        row.frame:SetAlpha(1)
         row.cb:Hide()
         row.label:Hide()
         row.swatch:Hide()
-        row.up:Hide()
-        row.down:Hide()
     end
-    self.channelViewContent:SetHeight(math.max(24, #entries * 26 + 4))
     if #entries == 0 then
-        self.channelViewEmpty:Show()
+        self.noChannelsText:Show()
+        self.chanContent:SetHeight(86)
     else
-        self.channelViewEmpty:Hide()
-    end
-    local hasOrder = type(self.draft.channelOrder) == "table" and next(self.draft.channelOrder) ~= nil
-    local hasColors = type(self.draft.channelColors) == "table" and next(self.draft.channelColors) ~= nil
-    if #entries > 0 and (not hasOrder or not hasColors) then
-        self.channelViewNotice:Show()
-    else
-        self.channelViewNotice:Hide()
+        self.noChannelsText:Hide()
+        self.chanContent:SetHeight(math.max(24, #entries * 20 + 4))
     end
     if resetScroll then
-        self.channelViewScroll:SetVerticalScroll(0)
+        self.chanScroll:SetVerticalScroll(0)
     end
 end
 
@@ -1013,7 +889,10 @@ function UI:SetChannelColor(channelName, r, g, b)
     local liveColor = findColorIgnoreCase(ns.GetCurrentChannelColors(), channelName)
     local baseline = existingDraft or liveColor
     local function near(a, b)
-        return type(a) == "number" and type(b) == "number" and math.abs(a - b) <= 0.00005
+        -- ColorPickerFrame can round-trip a color with tiny float drift; treat
+        -- differences below half an 8-bit color step as unchanged so simply
+        -- opening/closing a swatch does not mark the draft dirty.
+        return type(a) == "number" and type(b) == "number" and math.abs(a - b) <= 0.002
     end
     if baseline and near(baseline.r, color.r) and near(baseline.g, color.g) and near(baseline.b, color.b) then
         return
@@ -1029,7 +908,7 @@ function UI:SetChannelColor(channelName, r, g, b)
     end
     colors[existingKey] = color
     self:MarkDirty()
-    self:RefreshChannelView()
+    self:RefreshChannelColumn()
 end
 
 function UI:OnChannelColorClick(channelName)
@@ -1070,26 +949,214 @@ function UI:OnChannelColorClick(channelName)
             UI.transientStatus = beforeStatus
             UI:RefreshTabsList()
             UI:RefreshFooter()
-            UI:RefreshChannelView()
+            UI:RefreshChannelColumn()
         end
         changed = false
     end
     pcall(ColorPickerFrame.SetupColorPickerAndShow, ColorPickerFrame, info)
 end
 
-function UI:OnChannelMove(index, delta)
-    if not self.draft or type(index) ~= "number" or type(delta) ~= "number" then
+function UI:GetChannelDragCursor()
+    if type(InputUtil) == "table" and type(InputUtil.GetCursorPosition) == "function" then
+        local ok, x, y = pcall(InputUtil.GetCursorPosition, UIParent)
+        if ok and type(x) == "number" and type(y) == "number" then
+            return x, y
+        end
+    end
+    if type(GetCursorPosition) == "function" then
+        local ok, x, y = pcall(GetCursorPosition)
+        if ok and type(x) == "number" and type(y) == "number" then
+            return x, y
+        end
+    end
+    return nil, nil
+end
+
+function UI:OnChannelDragStart(row)
+    if not self.draft or type(row) ~= "table" or not row.name then
         return
     end
-    local names = ns.DeepCopy(self.channelViewRowNames or {})
-    local target = index + delta
-    if index < 1 or target < 1 or target > #names then
+    local cursorX, cursorY = self:GetChannelDragCursor()
+    self.channelDrag = {
+        name = row.name,
+        index = row.index,
+        initialIndex = row.index,
+        initialOrder = ns.DeepCopy(self.channelDisplayNames or {}),
+        orderBefore = type(self.draft.channelOrder) == "table" and ns.DeepCopy(self.draft.channelOrder) or nil,
+        dirtyBefore = self.dirty,
+        statusBefore = self.transientStatus,
+        startCursorY = cursorY,
+        offsetX = 24,
+        offsetY = 10,
+    }
+    local proxy = self.channelDragProxy
+    if proxy then
+        proxy.label:SetText(row.label:GetText())
+        local c = row.color or { r = 1, g = 1, b = 1 }
+        proxy.swatchTexture:SetColorTexture(c.r, c.g, c.b, 1)
+        if type(cursorX) == "number" and type(cursorY) == "number" then
+            proxy.frame:ClearAllPoints()
+            proxy.frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", cursorX - 24, cursorY + 10)
+        end
+        proxy.frame:Show()
+    end
+    if self.channelDragDriver then
+        self.channelDragDriver:Show()
+    end
+    self:RefreshChannelColumn()
+end
+
+-- Runs every frame while a channel row is being dragged. The floating preview
+-- follows the cursor immediately. Reordering is based only on the cursor's
+-- vertical delta since drag start, in row-height steps (half-row threshold):
+-- moving the pointer up/down by about one row height moves the dragged channel
+-- one position, using the same OnUpdate pattern as the official Chat Settings
+-- channel list but without depending on absolute screen/frame coordinates.
+function UI:OnChannelDragUpdate(elapsed)
+    local drag = self.channelDrag
+    if not drag or not self.draft then
+        self:StopChannelDrag()
         return
     end
-    names[index], names[target] = names[target], names[index]
+    if type(IsMouseButtonDown) == "function" then
+        local ok, down = pcall(IsMouseButtonDown)
+        if ok and down == false then
+            self:OnChannelDragStop(nil)
+            return
+        end
+    end
+    local cursorX, cursorY = self:GetChannelDragCursor()
+    local proxy = self.channelDragProxy
+    if proxy and type(cursorX) == "number" and type(cursorY) == "number" then
+        proxy.frame:ClearAllPoints()
+        proxy.frame:SetPoint(
+            "TOPLEFT", UIParent, "BOTTOMLEFT",
+            cursorX - (drag.offsetX or 24),
+            cursorY + (drag.offsetY or 10)
+        )
+    end
+    if type(cursorY) ~= "number" or type(drag.startCursorY) ~= "number" then
+        return
+    end
+    local names = self.channelDisplayNames or {}
+    local count = #names
+    if count < 2 then
+        return
+    end
+    local rowHeight = 20
+    local row = self.chanRows[drag.index] or self.chanRows[1]
+    if row and row.frame and type(row.frame.GetHeight) == "function" then
+        local ok, h = pcall(row.frame.GetHeight, row.frame)
+        if ok and type(h) == "number" and h > 0 then
+            rowHeight = h
+        end
+    end
+    local deltaY = cursorY - drag.startCursorY
+    local offset = 0
+    if deltaY > 0 then
+        offset = -math.floor((deltaY + rowHeight * 0.5) / rowHeight)
+    elseif deltaY < 0 then
+        offset = math.floor((-deltaY + rowHeight * 0.5) / rowHeight)
+    end
+    local targetIndex = drag.initialIndex + offset
+    if targetIndex < 1 then
+        targetIndex = 1
+    elseif targetIndex > count then
+        targetIndex = count
+    end
+    if targetIndex ~= drag.index then
+        drag.index = targetIndex
+        self:MoveChannelRow(drag.name, targetIndex)
+    end
+end
+
+function UI:StopChannelDrag()
+    self.channelDrag = nil
+    if self.channelDragDriver then
+        self.channelDragDriver:Hide()
+    end
+    if self.channelDragProxy then
+        self.channelDragProxy.frame:Hide()
+    end
+end
+
+-- explicitTarget is optional and exists for headless tests. When the drag ends
+-- without a net order change (including a simple click or dragging a row away
+-- and back), the previous channelOrder/colors/dirty state are restored so the
+-- close prompt does not appear for an unchanged draft.
+function UI:OnChannelDragStop(row, explicitTarget)
+    local drag = self.channelDrag
+    if not drag or not self.draft then
+        self:StopChannelDrag()
+        self:RefreshChannelColumn()
+        return
+    end
+    if type(explicitTarget) == "number" then
+        self:MoveChannelRow(drag.name, explicitTarget)
+    end
+    local finalOrder = self.channelDisplayNames or {}
+    local same = #finalOrder == #(drag.initialOrder or {})
+    if same then
+        for i = 1, #finalOrder do
+            if finalOrder[i] ~= drag.initialOrder[i] then
+                same = false
+                break
+            end
+        end
+    end
+    if same then
+        if drag.orderBefore then
+            self.draft.channelOrder = ns.DeepCopy(drag.orderBefore)
+        else
+            self.draft.channelOrder = nil
+        end
+        self.dirty = drag.dirtyBefore
+        self.transientStatus = drag.statusBefore
+    end
+    self:StopChannelDrag()
+    self:RefreshChannelColumn()
+    if same then
+        self:RefreshTabsList()
+        self:RefreshFooter()
+    end
+end
+
+function UI:MoveChannelRow(channelName, targetIndex)
+    if not self.draft or type(channelName) ~= "string" or type(targetIndex) ~= "number" then
+        return
+    end
+    local names = ns.DeepCopy(self.channelDisplayNames or {})
+    local fromIndex
+    for i, name in ipairs(names) do
+        if name == channelName then
+            fromIndex = i
+            break
+        end
+    end
+    if not fromIndex then
+        return
+    end
+    table.remove(names, fromIndex)
+    if targetIndex < 1 then
+        targetIndex = 1
+    end
+    if targetIndex > #names + 1 then
+        targetIndex = #names + 1
+    end
+    table.insert(names, targetIndex, channelName)
+    local changed = false
+    for i = 1, #names do
+        if names[i] ~= self.channelDisplayNames[i] then
+            changed = true
+            break
+        end
+    end
+    if not changed then
+        return
+    end
     self.draft.channelOrder = names
     self:MarkDirty()
-    self:RefreshChannelView()
+    self:RefreshChannelColumn()
 end
 
 -- ---------------------------------------------------------------------------
@@ -1223,41 +1290,55 @@ function UI:PositionEditorColumns(isGeneral)
     end
     msgHeader:SetPoint("TOPLEFT", self.rightPanel, "TOPLEFT", 16, colsTop)
     msgHint:SetPoint("TOPLEFT", self.rightPanel, "TOPLEFT", 16, colsTop - 18)
-    chanHeader:SetPoint("TOPLEFT", self.rightPanel, "TOPLEFT", 350, colsTop)
-    chanHint:SetPoint("TOPLEFT", self.rightPanel, "TOPLEFT", 350, colsTop - 18)
+    msgHeader:SetWidth(300)
+    msgHint:SetWidth(300)
+    chanHeader:SetPoint("TOPLEFT", self.rightPanel, "TOPLEFT", 326, colsTop)
+    chanHint:SetPoint("TOPLEFT", self.rightPanel, "TOPLEFT", 326, colsTop - 18)
+    chanHeader:SetWidth(280)
+    chanHint:SetWidth(280)
 
     self.msgScroll:ClearAllPoints()
     self.msgScroll:SetPoint("TOPLEFT", self.rightPanel, "TOPLEFT", 16, scrollTop)
-    self.msgScroll:SetSize(320, scrollHeight)
+    self.msgScroll:SetSize(300, scrollHeight)
     self.chanScroll:ClearAllPoints()
-    self.chanScroll:SetPoint("TOPLEFT", self.rightPanel, "TOPLEFT", 350, scrollTop)
-    self.chanScroll:SetSize(260, scrollHeight)
+    self.chanScroll:SetPoint("TOPLEFT", self.rightPanel, "TOPLEFT", 326, scrollTop)
+    self.chanScroll:SetSize(280, scrollHeight)
 end
 
 function UI:BuildChannelEntries(spec)
-    local entries = {}
-    local seen = {}
+    local entries, seen = {}, {}
+    local liveByName = {}
     for _, entry in ipairs(ns.GetChannelListEntries()) do
-        if not seen[entry.name] then
-            seen[entry.name] = true
-            entries[#entries + 1] = {
-                name = entry.name,
-                label = ns.ResolveChannelName(entry.name),
-                disabled = entry.disabled,
-                missing = false,
-            }
+        liveByName[ns.Lower(entry.name)] = entry
+    end
+    local function add(name)
+        if type(name) ~= "string" then
+            return
+        end
+        local trimmed = ns.Trim(name)
+        local key = ns.Lower(trimmed)
+        if key == "" or seen[key] then
+            return
+        end
+        seen[key] = true
+        local live = liveByName[key]
+        entries[#entries + 1] = {
+            name = live and live.name or trimmed,
+            label = ns.ResolveChannelName(trimmed),
+            disabled = live and live.disabled == true or false,
+            missing = live == nil,
+        }
+    end
+    if self.draft and type(self.draft.channelOrder) == "table" then
+        for _, name in ipairs(self.draft.channelOrder) do
+            add(name)
         end
     end
+    for _, entry in ipairs(ns.GetChannelListEntries()) do
+        add(entry.name)
+    end
     for _, selected in ipairs(spec.channels or {}) do
-        if not seen[selected] then
-            seen[selected] = true
-            entries[#entries + 1] = {
-                name = selected,
-                label = ns.ResolveChannelName(selected),
-                disabled = false,
-                missing = true,
-            }
-        end
+        add(selected)
     end
     return entries
 end
@@ -1272,17 +1353,6 @@ function UI:RefreshEditor(resetScroll)
     if not spec then
         return
     end
-
-    if self.rightView == "channels" then
-        self:HideEditorWidgets()
-        self.channelView:Show()
-        self:RefreshChannelView(resetScroll)
-        self:UpdateChannelSettingsButton()
-        self:RefreshFooter()
-        return
-    end
-    self.channelView:Hide()
-    self:ShowEditorWidgets()
 
     self.updatingEditor = true
     if isGeneral then
@@ -1313,7 +1383,7 @@ function UI:RefreshEditor(resetScroll)
 
     -- Message groups.
     local groups = ns.GetAvailableMessageGroups()
-    local contentWidth = 300
+    local contentWidth = 284
     for i, group in ipairs(groups) do
         local row = self:EnsureCheckRow(self.msgRows, i, self.msgContent, "msg", contentWidth)
         local button = row.button
@@ -1330,44 +1400,11 @@ function UI:RefreshEditor(resetScroll)
     end
     self.msgContent:SetHeight(math.max(24, #groups * 20 + 4))
 
-    -- Chat channels (joined list + any selected-but-missing names).
-    local entries = self:BuildChannelEntries(spec)
-    for i, entry in ipairs(entries) do
-        local row = self:EnsureCheckRow(self.chanRows, i, self.chanContent, "chan", 240)
-        local button = row.button
-        button.rowKind = "chan"
-        button.rowValue = entry.name
-        local suffix = ""
-        if entry.disabled then
-            suffix = L.CHANNEL_UNAVAILABLE_SUFFIX
-        elseif entry.missing then
-            suffix = L.CHANNEL_UNJOINED_SUFFIX
-        end
-        local labelText = entry.label .. suffix
-        button.rowTooltipText = labelText
-        row.label:SetText(labelText)
-        button:SetPoint("TOPLEFT", self.chanContent, "TOPLEFT", 0, -((i - 1) * 20))
-        button:SetChecked(ns.ArrayContains(spec.channels or {}, entry.name))
-        button:Show()
-        if not row.tooltipHooked then
-            row.tooltipHooked = true
-            self:CreateCheckRowTooltip(row)
-        end
-    end
-    for i = #entries + 1, #self.chanRows do
-        self.chanRows[i].button:Hide()
-    end
-    if #entries == 0 then
-        self.noChannelsText:Show()
-        self.chanContent:SetHeight(86)
-    else
-        self.noChannelsText:Hide()
-        self.chanContent:SetHeight(math.max(24, #entries * 20 + 4))
-    end
+    -- Chat channels: checkbox + color swatch + drag ordering in one column.
+    self:RefreshChannelColumn(resetScroll)
 
     if resetScroll then
         self.msgScroll:SetVerticalScroll(0)
-        self.chanScroll:SetVerticalScroll(0)
     end
     self:RefreshFooter()
 end
@@ -1405,7 +1442,6 @@ function UI:RefreshFooter()
     end
     self.statusText:SetText(text)
     self.statusText:SetTextColor(unpack(color or COLORS.muted))
-    self:UpdateChannelSettingsButton()
     self:UpdateApplyButtons()
 end
 
@@ -1434,10 +1470,10 @@ function UI:RefreshAll(resetScroll)
 end
 
 function UI:OnConfigHidden()
+    self:StopChannelDrag()
     self.draft = nil
     self.dirty = false
     self.selected = "general"
-    self.rightView = "tabs"
     self.transientStatus = nil
     self.updatingEditor = false
     self.closeConfirmPending = false
@@ -1544,9 +1580,6 @@ function UI:OpenConfig(opts)
     opts = opts or {}
     self:CreateConfigFrame()
     local wasShown = self.configFrame:IsShown()
-    if not wasShown then
-        self.rightView = "tabs"
-    end
 
     if opts.draft then
         self.draft = ns.DeepCopy(opts.draft)
@@ -1820,7 +1853,6 @@ function UI:OnDiscard()
     end
     self.dirty = false
     self.selected = "general"
-    self.rightView = "tabs"
     if self.nameBox then
         self.nameBox:ClearFocus()
     end

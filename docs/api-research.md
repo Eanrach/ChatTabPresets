@@ -916,10 +916,12 @@ end
 
 ---
 
-## 15. v1.4 频道视图与底部布局
+## 15. v1.4 聊天频道列内联拖拽/改色与底部布局
 
-- `/ctp` 右侧新增“频道顺序与颜色”视图，不引入新的游戏 API；数据来自预设的 `channelOrder` / `channelColors`，缺失时回退读取当前角色 `GetChannelList()` 与 `ChatTypeInfo["CHANNEL<n>"]`（经 14.3 的代理表枚举）。
-- 每行使用与系统聊天设置“频道”页相同的结构：当前选中预设标签页的频道复选框、序号与频道名、文字颜色色块、顺序调整按钮。当前版本用“上移/下移”而不是鼠标拖拽，避免在自定义窗口里模拟拖拽命中与滚动冲突。
+- 不新增独立页面或入口按钮；频道顺序与颜色直接集成在 `/ctp` 页签编辑器右侧的“聊天频道”列。数据来自预设的 `channelOrder` / `channelColors`，缺失时回退读取当前角色 `GetChannelList()` 与 `ChatTypeInfo["CHANNEL<n>"]`（经 14.3 的代理表枚举）。
+- 频道行结构参考官方 `MovableChatConfigWideCheckboxWithSwatchTemplate` / `ChatConfigWideCheckboxMixin`（`ChatConfigFrame.lua:209-241, 2624-2626`）：普通 Frame 作为可拖拽行，内部放 CheckButton（当前预设标签页的频道勾选）、序号/频道名 FontString、颜色色块 Button、右侧三条短横线握柄。勾选框与色块是子按钮，会先接收点击；其余行区域由外层 Frame 接收拖动。
+- 拖动时创建跟随 `InputUtil.GetCursorPosition(UIParent)` 的浮动预览 Frame（`UIParent` 子帧，`DIALOG` 层级），原行降低 alpha 占位；由配置窗口内的 `OnUpdate` 驱动帧每帧更新。排序只使用指针相对按下位置的垂直位移：以一行高度为一个步长、半行高度为触发阈值，`targetIndex = initialIndex - round(deltaY / rowHeight)` 并夹在 1..N；不使用 `row.frame:GetCenter()/GetBottom()` 的绝对坐标，因此不受 UI 缩放与滚动偏移影响。相比官方 `ChatConfigWideCheckboxManagerMixin:OnUpdate`（`:2496-2558`，每帧比较占位行中心并实时交换），本实现同样是 `OnUpdate` 实时换位，但以相对位移替代绝对坐标比较，且每帧最多移动一档。
+- 松手时若最终显示顺序与按下前完全相同（只点了一下、未超过半行阈值、拖出又拖回原位），恢复拖动前的 `draft.channelOrder`（旧预设为 nil）以及 `dirty`/`transientStatus`，关闭窗口不会误报未保存；只有最终顺序确实变化才保留 `channelOrder` 与未保存状态。色块颜色比较容忍半个 8 位色阶（0.002），避免取色器浮点漂移导致仅打开/关闭色块就置脏。
 - 色块点击调用官方同款 `ColorPickerFrame:SetupColorPickerAndShow(info)`（`ChatConfigFrame.lua:1583-1594`）；`swatchFunc`/`cancelFunc` 与 `GetColorRGB()` 的用法与官方 `MessageTypeColor_OpenColorPicker`（`:1511-1544`）一致。本插件在预览时只改草稿 `channelColors`；取消恢复打开前的颜色与未保存状态。
-- 视图只编辑草稿，不直接调用 `ChangeChatColor`、`SwapChatChannelsByChannelIndex` 或 `AddChannel`；只有保存后应用预设才会写入游戏内设置。
+- 列内编辑只修改草稿，不直接调用 `ChangeChatColor`、`SwapChatChannelsByChannelIndex` 或 `AddChannel`；只有保存后应用预设才会写入游戏内设置。消息列从 320 改为 300、频道列从 260 改为 280，频道列内容宽 260，容纳勾选框、序号/名称、色块和握柄。
 - 底部“关闭”按钮从第一行移到应用按钮下一行最右侧；右上角 `UIPanelCloseButton`（`closeX`）保留。状态文本宽度从 852 改为 760，避免与右下方“关闭”重叠。
