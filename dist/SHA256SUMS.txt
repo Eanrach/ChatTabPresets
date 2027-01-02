@@ -1,1 +1,1 @@
-bd8880bfc80d6f900ff8825d428170447d3ea50981210b1619aaf6f1eadc5eb1  ChatTabPresets-v1.3.1.zip
+165df7866c32f69271f198165f1ec89bc40edd5fa8f9407e210819dd4fa872ae  ChatTabPresets-v1.4.0.zip

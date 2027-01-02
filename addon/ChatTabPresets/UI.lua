@@ -164,6 +164,29 @@ function UI:EstimateDialogHeight(body, width)
     return EstimateDialogHeight(body, width)
 end
 
+-- Color helpers for the channel settings view. Preset colors use the same
+-- 4-decimal rounding as Core validation.
+local function clampColorComponent(value)
+    if type(value) ~= "number" then
+        return 1
+    end
+    if value < 0 then
+        return 0
+    end
+    if value > 1 then
+        return 1
+    end
+    return math.floor(value * 10000 + 0.5) / 10000
+end
+
+local function normalizedColor(r, g, b)
+    return {
+        r = clampColorComponent(r),
+        g = clampColorComponent(g),
+        b = clampColorComponent(b),
+    }
+end
+
 -- ---------------------------------------------------------------------------
 -- Escape handling
 -- ---------------------------------------------------------------------------
@@ -462,10 +485,65 @@ function UI:CreateConfigFrame()
     self.msgRows = {}
     self.chanRows = {}
 
+    -- Alternate right-panel view: preset channel order and text colors, laid
+    -- out like the system Chat Settings > Channels page.
+    local channelView = CreateFrame("Frame", nil, right)
+    channelView:SetAllPoints(right)
+    channelView:Hide()
+    self.channelView = channelView
+
+    local cvTitle = CreateFontString(channelView, "OVERLAY", "GameFontNormal", L.CHANNEL_VIEW_TITLE, COLORS.text)
+    cvTitle:SetPoint("TOPLEFT", 16, -11)
+    cvTitle:SetWidth(340)
+    cvTitle:SetHeight(22)
+
+    local cvHint = CreateFontString(channelView, "OVERLAY", "GameFontHighlightSmall", L.CHANNEL_VIEW_HINT, COLORS.muted)
+    cvHint:SetPoint("TOPLEFT", 16, -37)
+    cvHint:SetWidth(590)
+    cvHint:SetHeight(30)
+    cvHint:SetWordWrap(true)
+    cvHint:SetJustifyH("LEFT")
+
+    local cvContext = CreateFontString(channelView, "OVERLAY", "GameFontNormalSmall", "", COLORS.gold)
+    cvContext:SetPoint("TOPLEFT", 16, -70)
+    cvContext:SetWidth(590)
+    cvContext:SetHeight(16)
+    self.channelViewContext = cvContext
+
+    local cvNotice = CreateFontString(
+        channelView, "OVERLAY", "GameFontNormalSmall", L.CHANNEL_VIEW_NOT_CAPTURED, COLORS.goldDim
+    )
+    cvNotice:SetPoint("TOPLEFT", 16, -88)
+    cvNotice:SetWidth(590)
+    cvNotice:SetHeight(32)
+    cvNotice:SetWordWrap(true)
+    cvNotice:SetJustifyH("LEFT")
+    self.channelViewNotice = cvNotice
+
+    local cvScroll = CreateFrame("ScrollFrame", "ChatTabPresetsChannelViewScroll", channelView, "UIPanelScrollFrameTemplate")
+    cvScroll:SetPoint("TOPLEFT", channelView, "TOPLEFT", 16, -126)
+    cvScroll:SetSize(590, CONTENT_HEIGHT - 126 - 10)
+    local cvContent = CreateFrame("Frame", nil, cvScroll)
+    cvContent:SetSize(560, 20)
+    cvScroll:SetScrollChild(cvContent)
+    self.channelViewScroll = cvScroll
+    self.channelViewContent = cvContent
+    self.channelViewRows = {}
+    self.channelViewRowNames = {}
+
+    self.channelViewEmpty = CreateFontString(
+        channelView, "OVERLAY", "GameFontHighlightSmall", L.CHANNEL_VIEW_EMPTY, COLORS.muted
+    )
+    self.channelViewEmpty:SetPoint("TOPLEFT", 16, -116)
+    self.channelViewEmpty:SetWidth(560)
+    self.channelViewEmpty:SetHeight(40)
+    self.channelViewEmpty:SetJustifyH("LEFT")
+    self.channelViewEmpty:Hide()
+
     -- Footer: status, read/save actions, and the four apply buttons.
     local status = CreateFontString(frame, "OVERLAY", "GameFontHighlightSmall", "", COLORS.muted)
     status:SetPoint("BOTTOMLEFT", 24, 10)
-    status:SetWidth(852)
+    status:SetWidth(760)
     status:SetHeight(42)
     status:SetJustifyH("LEFT")
     status:SetJustifyV("BOTTOM")
@@ -485,7 +563,7 @@ function UI:CreateConfigFrame()
         return b
     end
 
-    -- Row 1: read + save + discard + close.
+    -- Row 1: read + save + discard + channel settings.
     self.readAllButton = footerButton(L.BTN_READ_ALL, 162, 24, 96, function()
         UI:OnReadAll()
     end)
@@ -502,7 +580,13 @@ function UI:CreateConfigFrame()
     self.discardButton = footerButton(L.BTN_DISCARD, 96, 502, 96, function()
         UI:OnDiscard()
     end)
-    self.closeButton = footerButton(L.BTN_CLOSE, 84, -24, 96, function()
+    self.channelSettingsButton = footerButton(L.BTN_CHANNEL_SETTINGS, 168, -24, 96, function()
+        UI:OnToggleChannelView()
+    end, "right")
+    AttachTooltip(self.channelSettingsButton, L.TT_CHANNEL_SETTINGS_TITLE, L.TT_CHANNEL_SETTINGS_BODY)
+
+    -- Row 3: Close sits below the apply row, at the far right.
+    self.closeButton = footerButton(L.BTN_CLOSE, 84, -24, 30, function()
         UI:RequestCloseConfig()
     end, "right")
 
@@ -624,6 +708,388 @@ function UI:CreateCheckRowTooltip(row)
             GameTooltip:Hide()
         end
     end)
+end
+
+-- ---------------------------------------------------------------------------
+-- Right-panel channel view: global channel order and channel text colors
+-- ---------------------------------------------------------------------------
+
+local function findColorIgnoreCase(map, name)
+    if type(map) ~= "table" or type(name) ~= "string" then
+        return nil
+    end
+    local direct = map[name]
+    if direct ~= nil then
+        return direct
+    end
+    local lower = ns.Lower(name)
+    for key, value in pairs(map) do
+        if type(key) == "string" and ns.Lower(key) == lower then
+            return value
+        end
+    end
+    return nil
+end
+
+function UI:EditorWidgets()
+    return {
+        self.editorTitle, self.nameLabel, self.nameBox, self.nameHint, self.generalNote,
+        self.moveUpButton, self.moveDownButton, self.deleteTabButton,
+        self.msgHeader, self.msgHint, self.chanHeader, self.chanHint,
+        self.msgScroll, self.chanScroll,
+    }
+end
+
+function UI:HideEditorWidgets()
+    for _, widget in ipairs(self:EditorWidgets()) do
+        if widget then
+            widget:Hide()
+        end
+    end
+end
+
+function UI:ShowEditorWidgets()
+    for _, widget in ipairs(self:EditorWidgets()) do
+        if widget then
+            widget:Show()
+        end
+    end
+end
+
+function UI:UpdateChannelSettingsButton()
+    if not self.channelSettingsButton then
+        return
+    end
+    if self.rightView == "channels" then
+        self.channelSettingsButton:SetText(L.BTN_BACK_TO_TABS)
+    else
+        self.channelSettingsButton:SetText(L.BTN_CHANNEL_SETTINGS)
+    end
+end
+
+function UI:OnToggleChannelView()
+    if not self.draft then
+        return
+    end
+    if self.nameBox then
+        self.nameBox:ClearFocus()
+    end
+    self.rightView = self.rightView == "channels" and "tabs" or "channels"
+    self:RefreshEditor(true)
+end
+
+-- Union of the preset's saved global order, the character's live channels and
+-- any channels stored only on the selected preset tab. This keeps a preset
+-- readable even when opened on a character that has not joined every channel.
+function UI:BuildChannelViewEntries(spec)
+    local entries, seen = {}, {}
+    local liveByName = {}
+    for _, entry in ipairs(ns.GetChannelListEntries()) do
+        liveByName[ns.Lower(entry.name)] = entry
+    end
+    local function add(name)
+        if type(name) ~= "string" then
+            return
+        end
+        local trimmed = ns.Trim(name)
+        local key = ns.Lower(trimmed)
+        if key == "" or seen[key] then
+            return
+        end
+        seen[key] = true
+        local live = liveByName[key]
+        entries[#entries + 1] = {
+            name = live and live.name or trimmed,
+            label = ns.ResolveChannelName(trimmed),
+            joined = live ~= nil,
+            disabled = live and live.disabled == true or false,
+        }
+    end
+    if self.draft and type(self.draft.channelOrder) == "table" then
+        for _, name in ipairs(self.draft.channelOrder) do
+            add(name)
+        end
+    end
+    for _, name in ipairs(ns.GetChannelOrder()) do
+        add(name)
+    end
+    for _, name in ipairs(spec.channels or {}) do
+        add(name)
+    end
+    return entries
+end
+
+function UI:EnsureChannelViewRow(index)
+    local row = self.channelViewRows[index]
+    if row then
+        return row
+    end
+    local content = self.channelViewContent
+    local cb = CreateFrame("CheckButton", nil, content)
+    cb:SetSize(20, 20)
+    cb:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
+    cb:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
+    cb:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
+    cb:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    cb:SetHitRectInsets(0, -332, 0, 0)
+    cb:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -((index - 1) * 26))
+
+    local label = CreateFontString(content, "OVERLAY", "GameFontHighlightSmall")
+    label:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+    label:SetJustifyH("LEFT")
+    label:SetWordWrap(false)
+    label:SetMaxLines(1)
+    label:SetWidth(330)
+    label:SetHeight(18)
+    label:SetTextColor(unpack(COLORS.text))
+
+    local swatch = CreateFrame("Button", nil, content)
+    swatch:SetSize(26, 18)
+    swatch:SetPoint("TOPLEFT", content, "TOPLEFT", 360, -((index - 1) * 26) - 2)
+    SkinBox(swatch, COLORS.panelAlt, COLORS.border)
+    local swatchTexture = swatch:CreateTexture(nil, "ARTWORK")
+    swatchTexture:SetPoint("TOPLEFT", swatch, "TOPLEFT", 1, -1)
+    swatchTexture:SetPoint("BOTTOMRIGHT", swatch, "BOTTOMRIGHT", -1, 1)
+    self:RegisterChannelSwatchTooltip(swatch)
+
+    local up = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+    up:SetSize(46, 20)
+    up:SetPoint("TOPLEFT", content, "TOPLEFT", 428, -((index - 1) * 26) - 3)
+    up:SetText(L.BTN_UP)
+
+    local down = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+    down:SetSize(46, 20)
+    down:SetPoint("TOPLEFT", content, "TOPLEFT", 478, -((index - 1) * 26) - 3)
+    down:SetText(L.BTN_DOWN)
+
+    row = {
+        cb = cb,
+        label = label,
+        swatch = swatch,
+        swatchTexture = swatchTexture,
+        up = up,
+        down = down,
+        index = index,
+        name = nil,
+        labelText = "",
+    }
+    cb:SetScript("OnClick", function(button)
+        local name = row.name
+        if not name then
+            return
+        end
+        UI:SetChannelSelected(name, button:GetChecked() and true or false)
+        UI:RefreshChannelView()
+    end)
+    swatch:SetScript("OnClick", function()
+        if row.name then
+            UI:OnChannelColorClick(row.name)
+        end
+    end)
+    up:SetScript("OnClick", function()
+        UI:OnChannelMove(row.index, -1)
+    end)
+    down:SetScript("OnClick", function()
+        UI:OnChannelMove(row.index, 1)
+    end)
+    self.channelViewRows[index] = row
+    return row
+end
+
+function UI:RegisterChannelSwatchTooltip(swatch)
+    if swatch.__channelTooltipRegistered then
+        return
+    end
+    swatch.__channelTooltipRegistered = true
+    swatch:SetScript("OnEnter", function(button)
+        if not GameTooltip or button.__channelLabelText == nil then
+            return
+        end
+        GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(button.__channelLabelText, 1, 1, 1, true)
+        GameTooltip:AddLine(L.CHANNEL_COLOR_TOOLTIP, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    swatch:SetScript("OnLeave", function()
+        if GameTooltip then
+            GameTooltip:Hide()
+        end
+    end)
+end
+
+function UI:RefreshChannelView(resetScroll)
+    if not self.draft or not self.channelView then
+        return
+    end
+    local spec = self:GetSelectedSpec()
+    if not spec then
+        return
+    end
+    local key = self:GetSelectedKey()
+    local tabName
+    if key == "general" then
+        tabName = L.TAB_GENERAL_TITLE
+    else
+        tabName = spec.name ~= "" and spec.name or L.TAB_NEW_NAME
+    end
+    self.channelViewContext:SetText(string.format(L.CHANNEL_VIEW_CONTEXT_FMT, tabName))
+
+    local entries = self:BuildChannelViewEntries(spec)
+    local currentColors = ns.GetCurrentChannelColors()
+    self.channelViewRowNames = {}
+    for index, entry in ipairs(entries) do
+        local row = self:EnsureChannelViewRow(index)
+        row.name = entry.name
+        row.index = index
+        local suffix = ""
+        if entry.disabled then
+            suffix = L.CHANNEL_UNAVAILABLE_SUFFIX
+        elseif not entry.joined then
+            suffix = L.CHANNEL_UNJOINED_SUFFIX
+        end
+        row.labelText = entry.label .. suffix
+        row.label:SetText(string.format("%d. %s", index, row.labelText))
+        row.cb:SetChecked(ns.ArrayContains(spec.channels or {}, entry.name))
+        row.swatch.__channelLabelText = row.labelText
+        local color = findColorIgnoreCase(self.draft.channelColors, entry.name)
+            or findColorIgnoreCase(currentColors, entry.name)
+        local r, g, b = 1, 1, 1
+        if type(color) == "table" then
+            r = clampColorComponent(color.r)
+            g = clampColorComponent(color.g)
+            b = clampColorComponent(color.b)
+        end
+        row.swatchTexture:SetColorTexture(r, g, b, 1)
+        row.up:SetEnabled(index > 1)
+        row.down:SetEnabled(index < #entries)
+        row.cb:Show()
+        row.label:Show()
+        row.swatch:Show()
+        row.up:Show()
+        row.down:Show()
+        self.channelViewRowNames[index] = entry.name
+    end
+    for index = #entries + 1, #self.channelViewRows do
+        local row = self.channelViewRows[index]
+        row.cb:Hide()
+        row.label:Hide()
+        row.swatch:Hide()
+        row.up:Hide()
+        row.down:Hide()
+    end
+    self.channelViewContent:SetHeight(math.max(24, #entries * 26 + 4))
+    if #entries == 0 then
+        self.channelViewEmpty:Show()
+    else
+        self.channelViewEmpty:Hide()
+    end
+    local hasOrder = type(self.draft.channelOrder) == "table" and next(self.draft.channelOrder) ~= nil
+    local hasColors = type(self.draft.channelColors) == "table" and next(self.draft.channelColors) ~= nil
+    if #entries > 0 and (not hasOrder or not hasColors) then
+        self.channelViewNotice:Show()
+    else
+        self.channelViewNotice:Hide()
+    end
+    if resetScroll then
+        self.channelViewScroll:SetVerticalScroll(0)
+    end
+end
+
+-- Ensure a legacy preset has a complete color snapshot before the first edit.
+local function ensureChannelColorSnapshot(draft)
+    if type(draft.channelColors) ~= "table" or next(draft.channelColors) == nil then
+        local live = ns.GetCurrentChannelColors()
+        draft.channelColors = ns.DeepCopy(live or {})
+    end
+    return draft.channelColors
+end
+
+function UI:SetChannelColor(channelName, r, g, b)
+    if not self.draft or type(channelName) ~= "string" then
+        return
+    end
+    local color = normalizedColor(r, g, b)
+    local existingDraft = findColorIgnoreCase(self.draft.channelColors, channelName)
+    local liveColor = findColorIgnoreCase(ns.GetCurrentChannelColors(), channelName)
+    local baseline = existingDraft or liveColor
+    local function near(a, b)
+        return type(a) == "number" and type(b) == "number" and math.abs(a - b) <= 0.00005
+    end
+    if baseline and near(baseline.r, color.r) and near(baseline.g, color.g) and near(baseline.b, color.b) then
+        return
+    end
+    local colors = ensureChannelColorSnapshot(self.draft)
+    local existingKey = channelName
+    local lower = ns.Lower(channelName)
+    for key in pairs(colors) do
+        if type(key) == "string" and ns.Lower(key) == lower then
+            existingKey = key
+            break
+        end
+    end
+    colors[existingKey] = color
+    self:MarkDirty()
+    self:RefreshChannelView()
+end
+
+function UI:OnChannelColorClick(channelName)
+    if not self.draft or type(channelName) ~= "string" then
+        return
+    end
+    if type(ColorPickerFrame) ~= "table" or type(ColorPickerFrame.SetupColorPickerAndShow) ~= "function" then
+        return
+    end
+    local current = findColorIgnoreCase(self.draft.channelColors, channelName)
+        or findColorIgnoreCase(ns.GetCurrentChannelColors(), channelName)
+        or { r = 1, g = 1, b = 1 }
+    local original = normalizedColor(current.r, current.g, current.b)
+    local beforeColors = type(self.draft.channelColors) == "table" and ns.DeepCopy(self.draft.channelColors) or nil
+    local beforeDirty = self.dirty
+    local beforeStatus = self.transientStatus
+    local changed = false
+    local info = { r = original.r, g = original.g, b = original.b }
+    info.swatchFunc = function()
+        changed = true
+        local r, g, b = original.r, original.g, original.b
+        if type(ColorPickerFrame.GetColorRGB) == "function" then
+            local ok, cr, cg, cb = pcall(ColorPickerFrame.GetColorRGB, ColorPickerFrame)
+            if ok then
+                r = cr or r
+                g = cg or g
+                b = cb or b
+            end
+        end
+        if UI.draft then
+            UI:SetChannelColor(channelName, r, g, b)
+        end
+    end
+    info.cancelFunc = function()
+        if changed and UI.draft then
+            UI.draft.channelColors = beforeColors
+            UI.dirty = beforeDirty
+            UI.transientStatus = beforeStatus
+            UI:RefreshTabsList()
+            UI:RefreshFooter()
+            UI:RefreshChannelView()
+        end
+        changed = false
+    end
+    pcall(ColorPickerFrame.SetupColorPickerAndShow, ColorPickerFrame, info)
+end
+
+function UI:OnChannelMove(index, delta)
+    if not self.draft or type(index) ~= "number" or type(delta) ~= "number" then
+        return
+    end
+    local names = ns.DeepCopy(self.channelViewRowNames or {})
+    local target = index + delta
+    if index < 1 or target < 1 or target > #names then
+        return
+    end
+    names[index], names[target] = names[target], names[index]
+    self.draft.channelOrder = names
+    self:MarkDirty()
+    self:RefreshChannelView()
 end
 
 -- ---------------------------------------------------------------------------
@@ -807,6 +1273,17 @@ function UI:RefreshEditor(resetScroll)
         return
     end
 
+    if self.rightView == "channels" then
+        self:HideEditorWidgets()
+        self.channelView:Show()
+        self:RefreshChannelView(resetScroll)
+        self:UpdateChannelSettingsButton()
+        self:RefreshFooter()
+        return
+    end
+    self.channelView:Hide()
+    self:ShowEditorWidgets()
+
     self.updatingEditor = true
     if isGeneral then
         self.editorTitle:SetText(L.EDITOR_GENERAL_TITLE)
@@ -928,6 +1405,7 @@ function UI:RefreshFooter()
     end
     self.statusText:SetText(text)
     self.statusText:SetTextColor(unpack(color or COLORS.muted))
+    self:UpdateChannelSettingsButton()
     self:UpdateApplyButtons()
 end
 
@@ -959,6 +1437,7 @@ function UI:OnConfigHidden()
     self.draft = nil
     self.dirty = false
     self.selected = "general"
+    self.rightView = "tabs"
     self.transientStatus = nil
     self.updatingEditor = false
     self.closeConfirmPending = false
@@ -1065,6 +1544,9 @@ function UI:OpenConfig(opts)
     opts = opts or {}
     self:CreateConfigFrame()
     local wasShown = self.configFrame:IsShown()
+    if not wasShown then
+        self.rightView = "tabs"
+    end
 
     if opts.draft then
         self.draft = ns.DeepCopy(opts.draft)
@@ -1338,6 +1820,10 @@ function UI:OnDiscard()
     end
     self.dirty = false
     self.selected = "general"
+    self.rightView = "tabs"
+    if self.nameBox then
+        self.nameBox:ClearFocus()
+    end
     self:RefreshAll(true)
 end
 

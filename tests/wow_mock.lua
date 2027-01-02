@@ -2247,6 +2247,29 @@ function M:InstallAPI()
     env.GetChannelShortcut = function(ref) return world:GetChannelShortcut(ref) end
     env.ChangeChatColor = function(chatType, r, g, b) return world:ChangeChatColor(chatType, r, g, b) end
 
+    -- Minimal ColorPickerFrame used by the add-on's channel color swatches.
+    env.ColorPickerFrame = {
+        shown = false,
+        info = nil,
+        _r = 1, _g = 1, _b = 1,
+        SetupColorPickerAndShow = function(self, info)
+            self.info = info
+            self.shown = true
+            if type(info) == "table" then
+                self._r = info.r or self._r
+                self._g = info.g or self._g
+                self._b = info.b or self._b
+            end
+            return true
+        end,
+        GetColorRGB = function(self) return self._r, self._g, self._b end,
+        SetColorRGB = function(self, r, g, b) self._r, self._g, self._b = r, g, b end,
+        GetPreviousValues = function(self)
+            local info = type(self.info) == "table" and self.info or {}
+            return info.r or 1, info.g or 1, info.b or 1
+        end,
+    }
+
     -- C_ChatInfo
     env.C_ChatInfo = {
         GetNumReservedChatWindows = function() return world.state.reservedWindows end,

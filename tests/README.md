@@ -6,7 +6,7 @@ WoW 12.1.7 (Interface 120107) 聊天 API 上运行；不需要 WoW 客户端、�
 `GetChannelList` 全局频道顺序、`ChatTypeInfo` / `ChatAdditionalColors` 文字颜色、
 tab 名称、dock 顺序、字体、选中状态、DB），不只是提示文案。
 
-当前基线（v1.3.1）：**367 passed / 0 failed**（mock 自检 77 + 插件行为 290；v1.1.1 的 `98_addon_v111_fixes_spec.lua` 26 项，v1.2.0 新增 `99_addon_v12_login_flow_spec.lua` 24 项，v1.3.0 新增 `100_addon_v13_chat_settings_spec.lua` 9 项，v1.3.1 新增 1 项代理表回归）。
+当前基线（v1.4.0）：**372 passed / 0 failed**（mock 自检 77 + 插件行为 295；v1.1.1 的 `98_addon_v111_fixes_spec.lua` 26 项，v1.2.0 新增 `99_addon_v12_login_flow_spec.lua` 24 项，v1.3.0/v1.3.1 的 `100_addon_v13_chat_settings_spec.lua` 10 项，v1.4.0 新增 `105_addon_v14_channel_ui_spec.lua` 5 项）。
 
 ---
 
@@ -15,7 +15,7 @@ tab 名称、dock 顺序、字体、选中状态、DB），不只是提示文案
 在仓库根目录（`D:\DSH_workspaces\魔兽世界\ChatTabPresets`）运行：
 
 ```powershell
-python tests/run_tests.py                 # 全部 367 个用例
+python tests/run_tests.py                 # 全部 372 个用例
 python tests/run_tests.py -v              # 同时打印每个通过的用例名
 python tests/run_tests.py -k "Scenario"   # 子串过滤（不区分大小写，匹配 "suite :: test"）
 python tests/run_tests.py --area mock     # 只跑模拟器自检（不依赖 addon/）
@@ -305,6 +305,7 @@ assertMatches(Lua pattern)/assertTextContains(纯文本)/assertNotMatches/assert
   测试“城市后缀显示名”时用 `env.GetChatWindowChannels` 覆盖来模拟 C getter 返回 `"Trade - TestRealm"`。
 - `ChatTypeInfo` 的颜色/`id` 是近似值（live 由客户端填充）；`ChatTypeGroup` 来自 live 源码生成。`ChatAdditionalColors` 含 `DISCORD_PLAYER_NAME`。为复现实机行为，`env.ChatTypeInfo` 是原始表为空、条目放在 `getmetatable(...).__index` 的代理表（对应 `ChatFrameSetup.lua` + `ImportAllListsToHash()` 的 `table.wipe`）；测试中读取全部条目需遍历 `getmetatable(env.ChatTypeInfo).__index`。
 - `ChangeChatColor(type,r,g,b)` 会原位更新 `ChatTypeInfo`/`ChatAdditionalColors` 并模拟 `WHISPER` 同步 `REPLY`；`C_ChatInfo.SwapChatChannelsByChannelIndex(a,b)` 交换 `GetChannelList` 中两个槽位的频道名/禁用标记（槽位 `id` 不变），与官方 `ChatConfigChannelSettings_SwapChannelsByIndex` 的调用方式对应。未模拟 `UPDATE_CHAT_COLOR` 事件延迟或失败。
+- `ColorPickerFrame` 为 v1.4 频道视图提供最小 mock：`SetupColorPickerAndShow(info)` 记录 `info` 与初始颜色，`GetColorRGB()` 返回测试设置的 `_r/_g/_b`；测试直接调用 `info.swatchFunc()` / `info.cancelFunc()` 模拟取色与取消，不模拟真实颜色选择器界面。
 - 未模拟：临时窗口（id > MaxChatWindows）、完整 `FCF_OnUpdate`/Tab 布局/Edit Mode/Settings、
   secret values、真实网络/区域/社区频道、SavedVariables 文件序列化（用深拷贝模拟重载）。
 
@@ -385,6 +386,16 @@ assertMatches(Lua pattern)/assertTextContains(纯文本)/assertNotMatches/assert
 | 兼容与比较：旧预设应用不改频道顺序与颜色，预览不出现全局设置行；登录比较对未管理字段用当前值占位；登录比较只检查预设保存的颜色键，当前多出的颜色不造成不一致 | `100`（2） |
 | 回滚：`BuildRollbackSnapshot` 包含 `chatSettings`；`ApplyChatSettings` 后调用 `RestoreBackup(snapshot)` 恢复频道顺序、`CHANNEL1` 颜色、`SAY` 颜色与附加颜色，未改动的颜色保持原值 | `100`（1） |
 
+### v1.4（频道视图 / 底部布局）新增覆盖
+
+| 需求/场景 | 主要用例文件 |
+|---|---|
+| 底部布局：`closeButton` 锚定 `BOTTOMRIGHT`、x=-24、y=30（应用按钮行 y=64 的下一行）；`channelSettingsButton` 在第一行最右侧（y=96）；`closeX` 保留 | `105`（1） |
+| 频道视图显示：点击按钮切到右侧频道视图并隐藏页签编辑器、按钮变“返回标签页”；按预设 `channelOrder` 显示序号/频道名/色块/勾选；保存的 `channelColors` 优先、缺失时回退实时 `CHANNEL<n>` 颜色；首行禁上移、末行禁下移；完整预设不显示回退提示 | `105`（1） |
+| 交互：频道视图复选框切换当前选中标签页的 `channels`（General 与预设标签互不影响）；下移两次后草稿 `channelOrder` 重排、`GetChannelList` 实机顺序不变；返回标签页后恢复编辑器 | `105`（1） |
+| 取色器：点击色块调用 `ColorPickerFrame:SetupColorPickerAndShow`；`swatchFunc` 写入草稿颜色、置脏并刷新色块；`cancelFunc` 还原打开前颜色、色块与脏状态 | `105`（1） |
+| 旧预设：无频道顺序/颜色的预设显示实时频道颜色并显示提示；改一个颜色会用当前频道颜色补全 `channelColors`，不创建 `channelOrder`；首次下移初始化 `channelOrder`，两项齐全后提示隐藏 | `105`（1） |
+
 ### 已知限制（测试没有断言/模拟不到的部分）
 
 - **没有真实 WoW 客户端**：12.1.7 的 C API 返回值细节、secret values、secure/protected 帧、
@@ -433,6 +444,10 @@ assertMatches(Lua pattern)/assertTextContains(纯文本)/assertNotMatches/assert
   - `channelOrder` 仅在当前 `GetChannelList` 可见频道上重排；跨角色/跨阵营的频道可见性、城市/区域频道推导、禁用频道拖拽在 mock 中只做了存在/禁用标记的近似。
   - 未模拟 `ChatAdditionalColors` 之外未来新增的附加颜色；未测试 `ChatTypeInfo` 之外的 `colorNameByClass` 等开关（不属于本次保存范围）。
   - SavedVariables 用深拷贝模拟：颜色按 4 位小数规范化后的跨会话持久化、`chat-cache.txt` 实际写入顺序未在真实客户端验证。
+- **v1.4 补充限制**：
+  - 频道视图的视觉/命中区域未在真实客户端验证：滚动条行为、长频道名裁切、色块边框、`ColorPickerFrame` 实际打开/确认/取消、中文/英文按钮宽度均只按 mock 几何断言。
+  - 测试用 `rawget(widget, "__points")` 读取 mock 的单点锚定；只断言 x/y 数值关系，不等同于真实屏幕像素或窗口缩放下的布局验收。
+  - 频道视图把 `channelOrder` 的已保存频道与当前实机频道取并集；跨角色时未保存但当前加入的频道会附加在末尾。这个顺序选择在 mock 中覆盖，真实跨角色/社区频道场景未实测。
 
 
 ### 测试期间发现并已修复的产品问题

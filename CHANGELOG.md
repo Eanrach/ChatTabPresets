@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.4.0 — 2027-01-02
+
+Channel order/color view in `/ctp` plus footer layout adjustments.
+
+### Added
+
+- **Channel Order & Colors view** in the `/ctp` window. A new button at the
+  right end of the first footer row (where Close used to sit) switches the
+  right panel to a channel page laid out like the system Chat Settings >
+  Channels page:
+  - one row per channel with a checkbox for the currently selected preset
+    tab, the positional number and channel name, a text color swatch, and
+    Up/Down buttons;
+  - channels saved in the preset order are listed first, then live channels
+    not listed, then selected-but-missing channels; unavailable/not-joined
+    suffixes are shown;
+  - the checkbox edits the selected preset tab's `channels` list exactly like
+    the tab editor's channel column;
+  - swatch colors come from `channelColors` when saved, otherwise from the
+    character's current `CHANNEL<n>` color. Clicking a swatch opens the game
+    `ColorPickerFrame` and edits the draft only; cancel restores the previous
+    colors and dirty state. The first edit on a preset without channel colors
+    seeds `channelColors` with all current channel colors;
+  - Up/Down edits `draft.channelOrder` (the full displayed order) without
+    touching the live chat channel order; the first move on a legacy preset
+    initializes `channelOrder`;
+  - legacy presets without saved order/colors show live values and a notice;
+    merely viewing them does not mark those fields as managed;
+  - the button text toggles to “Back to Tabs” while the view is open, and the
+    left preset tab list remains visible and selectable.
+- Core helper `GetCurrentChannelColors()` and `GetChatTypeInfos()` used by the
+  view to read the live `ChatTypeInfo` proxy and channel colors.
+
+### Changed
+
+- The footer **Close** button moved from the first button row to the line
+  below the four apply buttons, at the far right. The top-right window X is
+  unchanged.
+- Footer status text width reduced to make room for the new button rows.
+
+### Tests
+
+- New `105_addon_v14_channel_ui_spec.lua` (5 tests): footer/Close geometry,
+  channel view rows/colors/checks, tab membership + draft reordering without
+  changing live order, ColorPickerFrame apply/cancel, and legacy live fallback
+  plus first-edit seeding.
+- Mock additions: minimal `ColorPickerFrame` and real-UI color view coverage.
+  Full suite: **372 passed / 0 failed**.
+
 ## 1.3.1 — 2027-01-02
 
 Hotfix for chat text color capture in the live 12.1.7 client.

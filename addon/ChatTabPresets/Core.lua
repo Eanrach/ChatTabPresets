@@ -6,7 +6,7 @@ local addonName, ns = ...
 _G.ChatTabPresets = ns
 
 ns.ADDON_NAME = addonName or "ChatTabPresets"
-ns.VERSION = "1.3.1"
+ns.VERSION = "1.4.0"
 ns.SCHEMA_VERSION = 1
 ns.MAX_TAB_NAME_BYTES = 32
 -- 12.1.7 mainline reserves General, Combat Log and the Voice/TTS window (3),
@@ -663,6 +663,43 @@ function ns.GetChatTypeInfos()
     return collectChatTypeInfos()
 end
 
+-- Copies and rounds a runtime color table ({r,g,b} numbers) to the preset's
+-- 4-decimal representation. Returns nil when the value is missing or invalid.
+local function copyRuntimeColor(info)
+    if type(info) ~= "table" then
+        return nil
+    end
+    local r, g, b = info.r, info.g, info.b
+    if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then
+        return nil
+    end
+    if r ~= r or g ~= g or b ~= b then
+        return nil
+    end
+    local function clamp(value)
+        if value < 0 then return 0 end
+        if value > 1 then return 1 end
+        return math.floor(value * 10000 + 0.5) / 10000
+    end
+    return { r = clamp(r), g = clamp(g), b = clamp(b) }
+end
+
+-- Current CHANNEL<n> text colors keyed by channel name, for UI display when a
+-- preset has no stored channelColors entry yet.
+function ns.GetCurrentChannelColors()
+    local result = {}
+    local infos = collectChatTypeInfos()
+    for _, entry in ipairs(ns.GetOrderedChannelEntries()) do
+        if type(entry.id) == "number" then
+            local color = copyRuntimeColor(infos["CHANNEL" .. tostring(entry.id)])
+            if color then
+                result[entry.name] = color
+            end
+        end
+    end
+    return result
+end
+
 -- Captures character-wide chat text settings that live outside a single tab:
 -- the global channel order and the text colours of message types and channels.
 -- Preset-specific fields are added by callers; this only reads current state.
@@ -683,28 +720,9 @@ function ns.CaptureChatSettings()
         end
     end
 
-    local function copyColor(info)
-        if type(info) ~= "table" then
-            return nil
-        end
-        local r, g, b = info.r, info.g, info.b
-        if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then
-            return nil
-        end
-        if r ~= r or g ~= g or b ~= b then
-            return nil
-        end
-        local function clamp(value)
-            if value < 0 then return 0 end
-            if value > 1 then return 1 end
-            return math.floor(value * 10000 + 0.5) / 10000
-        end
-        return { r = clamp(r), g = clamp(g), b = clamp(b) }
-    end
-
     local chatTypeInfos = collectChatTypeInfos()
     for typeName, info in pairs(chatTypeInfos) do
-        local color = copyColor(info)
+        local color = copyRuntimeColor(info)
         if color then
             local channelIndex = tonumber(typeName:match("^CHANNEL(%d+)$"))
             if channelIndex then
@@ -721,7 +739,7 @@ function ns.CaptureChatSettings()
     if type(ChatAdditionalColors) == "table" then
         for typeName, info in pairs(ChatAdditionalColors) do
             if type(typeName) == "string" then
-                local color = copyColor(info)
+                local color = copyRuntimeColor(info)
                 if color then
                     settings.additionalColors[typeName] = color
                 end

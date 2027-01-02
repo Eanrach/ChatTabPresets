@@ -912,4 +912,14 @@ end
 - 预设新增字段：`channelOrder`、`channelColors`（按频道名）、`colors`、`additionalColors`。由于它们属于角色级聊天设置，不按标签页拆分，四种应用模式都会恢复。
 - 颜色捕获通过代理表枚举 `ChatTypeInfo` 中所有带数值 `r/g/b` 的非 `CHANNEL<n>` 条目，并读取 `ChatAdditionalColors`；`CHANNEL<n>` 条目只对应当前 `GetChannelList` 可见频道，按频道名保存。应用时按当前槽位解析，频道重排后仍能落到正确频道。
 - 不保存窗口背景色/透明度/字体/锁定/位置、`colorNameByClass` 开关、战斗记录筛选器颜色。`ChatConfigFrame.lua` 的战斗记录颜色在 `CHATCONFIG_SELECTED_FILTER.colors` 中，属于另一套筛选器配置，未纳入本次范围。
-- 实机验证记录：v1.3.0 在真实客户端读取后，`ChatTabPresets.lua` 中 `channelOrder` 与 `additionalColors` 正常而 `colors`/`channelColors` 为空，结合上述代理表源码定位到根因。v1.3.1 修复后仍需实机复测颜色读取与应用。另待实机确认：`ChangeChatColor` 的可用类型范围与调用后的同步/落盘时机；`SwapChatChannelsByChannelIndex` 对禁用/区域频道的行为；重载后 `frame.channelList` 的实际顺序是否保持；颜色 4 位小数舍入与 SavedVariables 序列化后的相等性；登录比较在真实登录时序下是否稳定。
+- 实机验证记录：v1.3.0 在真实客户端读取后，`ChatTabPresets.lua` 中 `channelOrder` 与 `additionalColors` 正常而 `colors`/`channelColors` 为空，结合上述代理表源码定位到根因；v1.3.1 修复后用户已在实机确认频道文字颜色的读取与应用可用。另待实机确认：`ChangeChatColor` 的可用类型范围与调用后的同步/落盘时机；`SwapChatChannelsByChannelIndex` 对禁用/区域频道的行为；重载后 `frame.channelList` 的实际顺序是否保持；颜色 4 位小数舍入与 SavedVariables 序列化后的相等性；登录比较在真实登录时序下是否稳定。
+
+---
+
+## 15. v1.4 频道视图与底部布局
+
+- `/ctp` 右侧新增“频道顺序与颜色”视图，不引入新的游戏 API；数据来自预设的 `channelOrder` / `channelColors`，缺失时回退读取当前角色 `GetChannelList()` 与 `ChatTypeInfo["CHANNEL<n>"]`（经 14.3 的代理表枚举）。
+- 每行使用与系统聊天设置“频道”页相同的结构：当前选中预设标签页的频道复选框、序号与频道名、文字颜色色块、顺序调整按钮。当前版本用“上移/下移”而不是鼠标拖拽，避免在自定义窗口里模拟拖拽命中与滚动冲突。
+- 色块点击调用官方同款 `ColorPickerFrame:SetupColorPickerAndShow(info)`（`ChatConfigFrame.lua:1583-1594`）；`swatchFunc`/`cancelFunc` 与 `GetColorRGB()` 的用法与官方 `MessageTypeColor_OpenColorPicker`（`:1511-1544`）一致。本插件在预览时只改草稿 `channelColors`；取消恢复打开前的颜色与未保存状态。
+- 视图只编辑草稿，不直接调用 `ChangeChatColor`、`SwapChatChannelsByChannelIndex` 或 `AddChannel`；只有保存后应用预设才会写入游戏内设置。
+- 底部“关闭”按钮从第一行移到应用按钮下一行最右侧；右上角 `UIPanelCloseButton`（`closeX`）保留。状态文本宽度从 852 改为 760，避免与右下方“关闭”重叠。
